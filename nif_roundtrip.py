@@ -1545,14 +1545,34 @@ def patch_native_collision(exported_path, collision_obj) -> dict:
         import inspect
         # flags 128: the value on all 1,401 vanilla landscape bhkNPCollisionObjects
         add_collision_kwargs = {"flags": 128, "collision_type": PynBufferTypes.bhkNPCollisionObjectBufType}
+        has_body_id = False
         try:
             if "body_id" in inspect.signature(exp.root.add_collision).parameters:
                 add_collision_kwargs["body_id"] = 0
+                has_body_id = True
         except (TypeError, ValueError):
             pass
         coll_node = exp.root.add_collision(None, **add_collision_kwargs)
         _pynifly.bhkPhysicsSystem.New(exp, shapes=[shape], parent=coll_node)
         exp.save()
+        if not has_body_id:
+            # Older PyNifly (27, shipped with Blender 5.2 here) has no body_id
+            # parameter and leaves 0xFFFFFFFF in the collision object. The game
+            # crashed on exactly that (hknpWorld::forceBodyPairCollisions, an
+            # ash-pile NIF, 2026-11-27). One body per system -> index 0, as on
+            # every vanilla single-body collision. Same byte patch as the
+            # multi-piece path; only touches 0xFFFFFFFF, never a real index.
+            with open(exported_path, "rb") as fh:
+                data = bytearray(fh.read())
+            types, offsets, _sizes = _block_layout(bytes(data))
+            fixed = 0
+            for ci, t in enumerate(types):
+                if t == 'bhkNPCollisionObject' and struct.unpack_from('<I', data, offsets[ci] + 10)[0] == 0xFFFFFFFF:
+                    struct.pack_into('<I', data, offsets[ci] + 10, 0)
+                    fixed += 1
+            if fixed:
+                with open(exported_path, "wb") as fh:
+                    fh.write(data)
         report["restored"].append(f"Havok collision ({shape_type})")
 
         # bhkPhysicsSystem.New() above has no material parameter at all (see

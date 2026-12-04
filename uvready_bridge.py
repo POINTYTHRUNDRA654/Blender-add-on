@@ -40,7 +40,7 @@ def _collapsed_share(me) -> float:
 
 
 def try_unwrap(context, obj, tex_size: int = 2048, margin_px: int = 4, hard_surface: bool = False,
-               max_faces: int = 200000) -> "tuple[bool, str]":
+               max_faces: int = 200000, match_density: bool = False) -> "tuple[bool, str]":
     """Unwrap *obj* with UVReady into its ACTIVE UV map (replaced, so the UV map count/names do not change).
     Returns (True, summary) when used; (False, reason) with the UVs untouched otherwise."""
     if obj is None or obj.type != 'MESH' or not obj.data.polygons:
@@ -69,7 +69,7 @@ def try_unwrap(context, obj, tex_size: int = 2048, margin_px: int = 4, hard_surf
         s.margin = int(margin_px)
         sizes = [512, 1024, 2048, 4096, 8192]
         s.texture = str(min(sizes, key=lambda x: abs(x - int(tex_size))))
-        s.match_density = False
+        s.match_density = bool(match_density)   # True only for Game-Ready Keep openings (as Codex's 12K test, 2026-12-02)
         s.align_axes = bool(hard_surface)
         s.replace = True
         s.max_faces = max(int(max_faces), 1000)

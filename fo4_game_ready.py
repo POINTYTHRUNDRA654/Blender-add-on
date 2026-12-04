@@ -17,6 +17,14 @@ Steps (all on copies; the selected originals are only hidden, so Ctrl+Z or unhid
   5. bake colour and a DirectX tangent-space normal map from the original onto the new mesh
   6. save the maps next to the .blend (PNG, and DDS when NVTT/texconv is available), report against vanilla
 This is a separate button: the existing Retopologize & Bake is unchanged.
+
+Added case (5.5.8, 2026-12-02) - Kind of object 'Hero organic, close view' + Shape method 'Keep openings', for
+Meshy models whose look depends on open cavities, torn rims and strands (the mutated mushroom stem test):
+  - no voxel skin: exact duplicate vertices welded (glTF splits them at UV seams), then the original reduced directly
+  - bake from the model's own materials: colour (emission, no lighting), the real shading normal (Meshy's own normal
+    map detail comes across), roughness -> FO4 _s (R specular, G gloss)
+  - optional Height in game: scales the finished mesh (giant fungus ~700 units)
+Shape method Auto keeps every earlier category on the closed skin exactly as before.
 """
 
 import os
@@ -46,7 +54,16 @@ VANILLA = {
     'WEAPON':   ("Weapon", 180, 600, 2000, 4096, 'HARD_SURFACE'),
     'ARMOR':    ("Armor / outfit piece", 650, 1500, 4500, 4096, 'HARD_SURFACE'),
     'ARCH':     ("Building / architecture piece", 40, 560, 2800, 2048, 'HARD_SURFACE'),
+    # Added case (2026-12-02): NOT a vanilla percentile. Measured on the Meshy-style mutated mushroom stem
+    # (2,578,096 tris, 8K colour; Codex + Claude test, H:\Claude Work\2026-12-02 Mutated Mushroom Low Poly Test):
+    # 12,000 tris kept the torn crown, cavities and strands (silhouette 99.57-99.65%, p95 0.10% of height);
+    # 6,000 went angular; 12K with 2K maps beat 6K with 4K maps in every view. Uses the Keep-openings method.
+    'HERO':     ("Hero organic, close view (giant fungus, big growths)", 6000, 12000, 24000, 4096, 'ORGANIC'),
 }
+# Added case (2026-12-02): the bake reach that worked on the mushroom stem when the low mesh is a direct reduction
+# of the original (surfaces almost coincide): cage 0.010 / ray 0.030 on a 1.894-unit model.
+DIRECT_CAGE = 0.010 / 1.894
+DIRECT_RAY = 0.030 / 1.894
 ERR_MEAN_MAX = 0.20   # % of model size
 ERR_P99_MAX = 0.90
 
@@ -223,6 +240,24 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
                                      ('UVKIT', "UV & Texture Kit", "The add-on's own unwrap")])
     convert_to_dds: BoolProperty(name="Convert to DDS", default=True,
                                  description="Also write DDS files when NVTT or texconv is available")
+    # Added case (2026-12-02). AUTO keeps every earlier category on the closed-skin method exactly as before;
+    # only 'Hero organic' picks Keep openings unless the user chooses otherwise.
+    shape_method: EnumProperty(
+        name="Shape method", default='AUTO',
+        items=[('AUTO', "Auto (Keep openings for Hero organic, closed skin for the rest)", ""),
+               ('SKIN', "Closed skin (voxel remesh, then reduce)",
+                "Best for messy AI models full of holes and loose scraps; fills cavities and thin gaps"),
+               ('DIRECT', "Keep openings (reduce the original directly)",
+                "Keeps open cavities, torn rims and thick strands. Bakes Meshy's own colour, normal detail and "
+                "roughness (gloss map). Verified on the mutated mushroom stem, 2026-12-02")])
+    scale_to_height: IntProperty(name="Height in game (units)", default=0, min=0, max=20000,
+                                 description="0 keeps the size. Giant mutated fungus: about 700 (10 m). "
+                                             "Scales the finished low-poly mesh only, after the bake")
+
+    def _method(self):
+        if self.shape_method == 'AUTO':
+            return 'DIRECT' if self.category == 'HERO' else 'SKIN'
+        return self.shape_method
 
     @classmethod
     def poll(cls, context):
@@ -240,7 +275,12 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
         if self.detail == 'CUSTOM':
             lay.prop(self, "custom_tris")
         lay.prop(self, "texture_size")
-        lay.prop(self, "skin_detail")
+        lay.prop(self, "shape_method")
+        if self._method() == 'SKIN':
+            lay.prop(self, "skin_detail")
+        else:
+            lay.label(text="Keeps openings; bakes colour, normal and gloss (_s) from the model", icon='INFO')
+        lay.prop(self, "scale_to_height")
         lay.prop(self, "unwrap_with")
         lay.prop(self, "convert_to_dds")
         lay.label(text="Your selected model is kept (hidden). Ctrl+Z undoes everything.", icon='LOOP_BACK')
@@ -257,13 +297,14 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
         c = [p50, (p50 + p90) // 2, p90, int(p90 * 1.5), int(p90 * 2.5)]
         return sorted(set(max(p10, x) for x in c)), True
 
-    def _unwrap(self, context, lo, style, res=2048):
+    def _unwrap(self, context, lo, style, res=2048, margin_px=8, match_density=False):
         # Added case (2026-11-25): UVReady when installed and chosen; it uses more of the texture (68.7% vs 57.5% on
         # the Game-Ready mushroom). Any refusal leaves the UVs untouched and the UV Kit path below runs as before.
         if self.unwrap_with == 'UVREADY':
             try:
                 from . import uvready_bridge
-                ok, msg = uvready_bridge.try_unwrap(context, lo, tex_size=res, margin_px=8,
+                ok, msg = uvready_bridge.try_unwrap(context, lo, tex_size=res, margin_px=margin_px,
+                                                    match_density=match_density,
                                                     hard_surface=(style == 'HARD_SURFACE'))
                 if ok:
                     return msg
@@ -375,10 +416,159 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
                 setattr(bk, k, v)
         return imgs
 
+    def _bake_direct(self, context, lo, src, size, res):
+        """Added case (2026-12-02), Keep-openings method only. Bakes from the model's OWN materials (temporarily
+        re-wired, restored in finally): colour = whatever feeds Base Color (emission bake, no lighting), normal =
+        the real shading normal (so Meshy's own normal map detail comes across), roughness -> FO4 _s.
+        Returns None when a material has no Principled BSDF, so the caller uses the standard bake instead."""
+        sc = context.scene
+        mats = []
+        for slot in src.material_slots:
+            m = slot.material
+            if m is None or not m.use_nodes or m in mats:
+                continue
+            mats.append(m)
+        if not mats:
+            return None
+        wiring = []
+        for m in mats:
+            nt = m.node_tree
+            out = next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None) \
+                or next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL'), None)
+            bs = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+            if out is None or bs is None:
+                return None
+            surf = out.inputs['Surface']
+            orig = surf.links[0].from_socket if surf.is_linked else None
+            wiring.append((m, nt, out, bs, orig))
+
+        lo.data.materials.clear()
+        mat = bpy.data.materials.new(f"{lo.name}_Material")
+        mat.use_nodes = True
+        lo.data.materials.append(mat)
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        lbs = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
+        imgs = {}
+        for key, nm, noncolor in (("Diffuse", "Diffuse", False), ("Normal", "Normal", True),
+                                  ("Specular", "Specular_Texture", True)):
+            iname = f"{lo.name}_{key}"
+            if iname in bpy.data.images:
+                bpy.data.images.remove(bpy.data.images[iname])
+            img = bpy.data.images.new(iname, width=res, height=res, alpha=False)
+            if noncolor:
+                img.colorspace_settings.name = 'Non-Color'
+            tn = nodes.new('ShaderNodeTexImage')
+            tn.name = tn.label = nm
+            tn.image = img
+            imgs[key] = (img, tn)
+        links.new(imgs["Diffuse"][1].outputs['Color'], lbs.inputs['Base Color'])
+        nmap = nodes.new('ShaderNodeNormalMap')
+        links.new(imgs["Normal"][1].outputs['Color'], nmap.inputs['Color'])
+        links.new(nmap.outputs['Normal'], lbs.inputs['Normal'])
+        rough_img = bpy.data.images.new(f"{lo.name}_RoughTmp", width=res, height=res, alpha=False)
+        rough_img.colorspace_settings.name = 'Non-Color'
+        rough_node = nodes.new('ShaderNodeTexImage')
+        rough_node.image = rough_img
+
+        bk = sc.render.bake
+        saved = {k: getattr(bk, k) for k in ("use_selected_to_active", "use_cage", "cage_extrusion",
+                                              "max_ray_distance", "normal_space", "normal_r", "normal_g",
+                                              "normal_b", "margin", "margin_type", "use_clear")}
+        saved_engine = sc.render.engine
+        saved_samples = sc.cycles.samples
+        emis = []
+        try:
+            sc.render.engine = 'CYCLES'
+            sc.cycles.samples = 1
+            bk.use_selected_to_active = True
+            bk.use_cage = False
+            bk.use_clear = True
+            bk.cage_extrusion = DIRECT_CAGE * size
+            bk.max_ray_distance = DIRECT_RAY * size
+            bk.margin = 12
+            bk.margin_type = 'EXTEND'      # as the verified mushroom bake (Codex review 2026-12-02: was inherited)
+            for m, nt, out, bs, orig in wiring:
+                e = nt.nodes.new('ShaderNodeEmission')
+                emis.append((nt, e))
+            bpy.ops.object.select_all(action='DESELECT')
+            src.select_set(True)
+            lo.select_set(True)
+            context.view_layer.objects.active = lo
+
+            def feed(sock_name):
+                for (m, nt, out, bs, orig), (_, e) in zip(wiring, emis):
+                    for l in list(e.inputs['Color'].links):
+                        nt.links.remove(l)
+                    inp = bs.inputs[sock_name]
+                    if inp.is_linked:
+                        nt.links.new(inp.links[0].from_socket, e.inputs['Color'])
+                    else:
+                        v = inp.default_value
+                        e.inputs['Color'].default_value = (tuple(v)[:3] + (1.0,)) if hasattr(v, '__len__') \
+                            else (v, v, v, 1.0)
+                    nt.links.new(e.outputs['Emission'], out.inputs['Surface'])
+
+            feed('Base Color')
+            nodes.active = imgs["Diffuse"][1]
+            bpy.ops.object.bake(type='EMIT')
+            feed('Roughness')
+            nodes.active = rough_node
+            bpy.ops.object.bake(type='EMIT')
+            for m, nt, out, bs, orig in wiring:          # real shading back on for the normal bake
+                if orig is not None:
+                    nt.links.new(orig, out.inputs['Surface'])
+            nodes.active = imgs["Normal"][1]
+            bk.normal_space = 'TANGENT'
+            bk.normal_r, bk.normal_g, bk.normal_b = 'POS_X', 'NEG_Y', 'POS_Z'   # DirectX, as the rest of the add-on
+            bpy.ops.object.bake(type='NORMAL')
+        finally:
+            for (m, nt, out, bs, orig), (_, e) in zip(wiring, emis):
+                nt.nodes.remove(e)
+                if orig is not None:
+                    nt.links.new(orig, out.inputs['Surface'])
+            sc.render.engine = saved_engine
+            sc.cycles.samples = saved_samples
+            for k, v in saved.items():
+                setattr(bk, k, v)
+
+        # FO4 _s: R = specular, G = gloss. Gloss from the model's roughness: G = 0.08 + (1 - roughness) (mushroom
+        # stem: G mean 0.17 vs vanilla BlastedForestFungalTreeAtlas_s 0.14). R = 0.10 + 0.08 * luminance/median,
+        # clipped 0.06-0.28 (vanilla fungal atlas R 0.10-0.16; dark pores shine less).
+        n = res * res * 4
+        col = np.empty(n, np.float32)
+        imgs["Diffuse"][0].pixels.foreach_get(col)
+        col = col.reshape(-1, 4)
+        rg = np.empty(n, np.float32)
+        rough_img.pixels.foreach_get(rg)
+        rough = rg.reshape(-1, 4)[:, 0]
+        lum = col[:, 0] * 0.2126 + col[:, 1] * 0.7152 + col[:, 2] * 0.0722
+        inside = col[:, :3].max(1) > 0.02
+        med = float(np.median(lum[inside])) if inside.any() else 0.5
+        s = np.zeros((res * res, 4), np.float32)
+        s[:, 0] = np.clip(0.10 + 0.08 * lum / max(med, 1e-3), 0.06, 0.28)
+        s[:, 1] = np.clip(0.08 + (1.0 - rough), 0.0, 1.0)
+        # Codex review 2026-12-02: beyond the bake margin the roughness bake is empty (0) -> gloss ~1.0 there, which
+        # bled into the small mips (island-edge 64x64 G 0.16 -> 0.30). Empty = colour and roughness both 0: fill
+        # with the island means so distant mips keep the real gloss.
+        empty = (col[:, :3].max(1) == 0) & (rough == 0)
+        if (~empty).any():
+            s[empty, 0] = s[~empty, 0].mean()
+            s[empty, 1] = s[~empty, 1].mean()
+        s[:, 3] = 1.0
+        imgs["Specular"][0].pixels.foreach_set(s.ravel())
+        imgs["Specular"][0].update()
+        self._gloss_stats = (float(s[inside, 0].mean()) if inside.any() else 0.0,
+                             float(s[inside, 1].mean()) if inside.any() else 0.0)
+        nodes.remove(rough_node)
+        bpy.data.images.remove(rough_img)
+        return {k: v[0] for k, v in imgs.items()}
+
     def _save_maps(self, lo, imgs):
         out = []
         blend_dir = os.path.dirname(bpy.data.filepath) if bpy.data.filepath else None
-        for key, tex_type in (("Diffuse", 'DIFFUSE'), ("Normal", 'NORMAL')):
+        for key, tex_type in (("Diffuse", 'DIFFUSE'), ("Normal", 'NORMAL'), ("Specular", 'SPECULAR')):
+            if key not in imgs:          # Specular only from the Keep-openings bake (added 2026-12-02)
+                continue
             img = imgs[key]
             if not blend_dir:
                 img.pack()
@@ -422,16 +612,31 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
             rng = np.random.default_rng(1)
             samples = V[rng.choice(len(V), min(20000, len(V)), replace=False)]
             src_tris = _tri_count(src.data)
+            method = self._method()
 
-            def vox(o):
-                m = o.modifiers.new("FO4GR_vox", 'REMESH')
-                m.mode = 'VOXEL'
-                m.voxel_size = size / self.skin_detail
-                return m
-            skin = _evaluated_copy(context, src, "FO4GR_skin", vox)
+            if method == 'DIRECT':
+                # Added case (2026-12-02): no voxel skin. Weld exact duplicates (glTF/Meshy imports split vertices
+                # at UV seams, and reducing an unwelded mesh tears it open along the seams), then reduce.
+                wm = src.data.copy()
+                wm.name = "FO4GR_skin"
+                wbm = bmesh.new()
+                wbm.from_mesh(wm)
+                bmesh.ops.remove_doubles(wbm, verts=wbm.verts, dist=size * 1e-6)
+                wbm.to_mesh(wm)
+                wbm.free()
+                skin = bpy.data.objects.new("FO4GR_skin", wm)
+                context.scene.collection.objects.link(skin)
+            else:
+                def vox(o):
+                    m = o.modifiers.new("FO4GR_vox", 'REMESH')
+                    m.mode = 'VOXEL'
+                    m.voxel_size = size / self.skin_detail
+                    return m
+                skin = _evaluated_copy(context, src, "FO4GR_skin", vox)
             made.append(skin)
-            if _tri_count(skin.data) > 120000:          # keep the budget search quick
-                pre = _reduce_to(context, skin, 120000)
+            pre_cap = 150000 if method == 'DIRECT' else 120000   # Codex's mushroom trial reduced via ~145k
+            if _tri_count(skin.data) > pre_cap:          # keep the budget search quick
+                pre = _reduce_to(context, skin, pre_cap)
                 bpy.data.objects.remove(skin, do_unlink=True)
                 made.remove(skin)
                 skin = pre
@@ -456,9 +661,36 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
             for p in lo.data.polygons:
                 p.use_smooth = True
             res = tex if self.texture_size == 'CATEGORY' else int(self.texture_size)
-            unwrap = self._unwrap(context, lo, style, res)
-            imgs = self._bake(context, lo, src, size, res)
+            self._gloss_stats = None
+            if method == 'DIRECT':
+                # margin as in the verified mushroom unwrap (14 px at 4096)
+                unwrap = self._unwrap(context, lo, style, res, margin_px=max(4, round(14 * res / 4096)),
+                                     match_density=True)
+                imgs = self._bake_direct(context, lo, src, size, res)
+                if imgs is None:
+                    print("[FO4 Game-Ready] a material has no Principled BSDF; using the standard bake")
+                    imgs = self._bake(context, lo, src, size, res)
+            else:
+                unwrap = self._unwrap(context, lo, style, res)
+                imgs = self._bake(context, lo, src, size, res)
             saved = self._save_maps(lo, imgs)
+            scaled = ""
+            if self.scale_to_height > 0:
+                # Added case (2026-12-02): scale the finished mesh only (UVs and tangent maps are unaffected),
+                # about the centre of its base, so it stays standing where it was
+                M = lo.matrix_world
+                W = [M @ v.co for v in lo.data.vertices]
+                zmin = min(p.z for p in W)
+                h = (max(p.z for p in W) - zmin) or 1.0
+                k = self.scale_to_height / h
+                cx = (min(p.x for p in W) + max(p.x for p in W)) / 2
+                cy = (min(p.y for p in W) + max(p.y for p in W)) / 2
+                from mathutils import Matrix, Vector
+                piv = Vector((cx, cy, zmin))
+                T = M.inverted() @ Matrix.Translation(piv) @ Matrix.Scale(k, 4) @ Matrix.Translation(-piv) @ M
+                lo.data.transform(T)
+                lo.data.update()
+                scaled = f"; scaled x{k:.1f} to {self.scale_to_height} units tall"
             # done: originals hidden (kept), bake source removed
             bpy.data.objects.remove(src, do_unlink=True)
             made.remove(src)
@@ -471,8 +703,12 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
             spread, sliver = _tri_quality(lo.data)
             islands = _uv_islands(lo.data)
             for k, v in (("fo4_game_ready_category", self.category), ("fo4_game_ready_tris", tris),
-                         ("fo4_game_ready_shape_err_pct", round(em, 3)), ("fo4_game_ready_source_tris", src_tris)):
+                         ("fo4_game_ready_shape_err_pct", round(em, 3)), ("fo4_game_ready_source_tris", src_tris),
+                         ("fo4_game_ready_method", method)):
                 lo[k] = v
+            if self._gloss_stats:
+                lo["fo4_game_ready_spec_mean"] = round(self._gloss_stats[0], 3)
+                lo["fo4_game_ready_gloss_mean"] = round(self._gloss_stats[1], 3)
             in_range = "inside" if p10 <= tris <= p90 else ("above" if tris > p90 else "below")
             lines = [f"{lo.name}: {tris:,} triangles from {src_tris:,} ({in_range} the vanilla {label.lower()} range "
                      f"{p10}-{p90}, typical {p50})",
@@ -481,6 +717,12 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
                      f"{islands} UV islands ({unwrap}), {res}px colour + normal maps: " + "; ".join(saved),
                      f"budgets tried: " + ", ".join(f"{t:,} tris {m:.2f}%" for t, m, _ in tried),
                      f"original kept and hidden; {time.time() - t0:.0f} s"]
+            if method == 'DIRECT':
+                g = (f", gloss map from the model's roughness (specular {self._gloss_stats[0]:.2f}, gloss "
+                     f"{self._gloss_stats[1]:.2f})") if self._gloss_stats else ", standard bake (no Principled BSDF)"
+                lines.append(f"method: Keep openings (original reduced directly){g}{scaled}")
+            elif scaled:
+                lines.append(scaled.lstrip("; "))
             for ln in lines:
                 print("[FO4 Game-Ready] " + ln)
             if auto and (em > ERR_MEAN_MAX or e99 > ERR_P99_MAX):

@@ -1605,6 +1605,28 @@ class ExportHelpers:
             print(f"[FO4Export] Could not write {credits_path}: {e}")
 
     @staticmethod
+    def _vertex_alpha_varies(obj, tol=0.01):
+        """True when the mesh's wind alpha really changes across it (PyNifly's VERTEX_ALPHA layer, else the alpha
+        of every colour layer). Flat alpha (all 1.0) is no wind. Unreadable -> False (nothing changes)."""
+        try:
+            import numpy as _np_a
+            cas = obj.data.color_attributes
+            va = cas.get("VERTEX_ALPHA")
+            layers = [(va, 0)] if va is not None else [(c, 3) for c in cas]
+            for c, ch in layers:
+                n = len(c.data)
+                if not n:
+                    continue
+                arr = _np_a.empty(n * 4, _np_a.float32)
+                c.data.foreach_get("color", arr)
+                v = arr.reshape(-1, 4)[:, ch]
+                if float(v.max() - v.min()) > tol:
+                    return True
+            return False
+        except Exception:
+            return False
+
+    @staticmethod
     def _prepare_wind_materials(objs, filepath):
         """Before the NIF is written: a wind plant whose material file has
         Tree off gets its own <name>_Wind.bgsm (see
@@ -1632,6 +1654,34 @@ class ExportHelpers:
             from . import bgsm_helpers as _bh_w
         except Exception:
             return notes
+        # Added 2026-12-04 (Billy's GSFungusTree05: half of the new leaf card missing next to the branch and no
+        # sway). The mesh came from a NIF whose shader already has Tree_Anim, and the card brought painted wind
+        # alpha, but nothing had marked its material for wind, so the .bgsm stayed Tree off: the game then reads
+        # the alpha as transparency and the alpha test cuts the low (branch-side) half. Case: shader flags carry
+        # TREE_ANIM + the vertex alpha really varies + the material is not marked yet -> mark it, so the step below
+        # gives a Tree-off .bgsm its own <name>_Wind.bgsm. Meshes already marked, without Tree_Anim, or with flat
+        # alpha are left exactly as before.
+        for o in objs:
+            try:
+                if getattr(o, "type", "") != 'MESH' or o.get("fo4_lod_level") or o.get("fo4_no_wind"):
+                    continue
+                if not ExportHelpers._vertex_alpha_varies(o):
+                    continue
+                for s in getattr(o, "material_slots", []):
+                    m = s.material
+                    if m is None or m.get("fo4_bgsm_tree"):
+                        continue
+                    f2 = m.get("Shader_Flags_2")
+                    if not isinstance(f2, str):
+                        f2 = getattr(getattr(m, "pyn_shader", None), "Shader_Flags_2", "")
+                    if isinstance(f2, str) and "TREE_ANIM" in f2.upper():
+                        m["fo4_bgsm_tree"] = True
+                        n = (f"{o.name}: wind painted and Tree_Anim on, but its material was not marked for wind "
+                             f"-> marked (else the wind paint is read as transparency)")
+                        notes.append(n)
+                        print(f"[FO4Export] {n}")
+            except Exception as exc:
+                print(f"[FO4Export] could not check the wind flags of {getattr(o, 'name', o)}: {exc}")
         for o in objs:
             if getattr(o, "type", "") != 'MESH' or o.get("fo4_lod_level"):
                 continue
@@ -2207,6 +2257,17 @@ class ExportHelpers:
                                 _roundtrip_note += "  [shader animation: " + "; ".join(_sc_rep["changed"][:3]) + "]"
                     except Exception as _sce:
                         print(f"[FO4Export] Shader animation restore skipped: {_sce}")
+
+                    # 2026-12-01 (Billy, GSFungus06): BSXFlags get every bit the file's own contents call for
+                    # (collision -> Havok, EditorMarker node -> 32, NiControllerManager -> Animated). Only adds bits;
+                    # a file that needs nothing is not rewritten (bsx_from_contents).
+                    try:
+                        from .bsx_from_contents import fix_bsx_from_contents as _fbx
+                        _bx_rep = _fbx(filepath)
+                        if _bx_rep["changed"]:
+                            _roundtrip_note += "  [" + "; ".join(_bx_rep["changed"]) + "]"
+                    except Exception as _bxe2:
+                        print(f"[FO4Export] BSX contents check skipped: {_bxe2}")
 
                     try:
                         ExportHelpers._write_kit_credits(obj, filepath)
@@ -2932,6 +2993,14 @@ class ExportHelpers:
                                     _coll_note += f"  [{_scw}]"
                         except Exception as _sce:
                             print(f"[FO4Export] Shader animation restore skipped: {_sce}")
+                        # 2026-12-01: same last-step BSX contents check as the single-object export.
+                        try:
+                            from .bsx_from_contents import fix_bsx_from_contents as _fbx
+                            _bx_rep = _fbx(filepath)
+                            if _bx_rep["changed"]:
+                                _coll_note += "  [" + "; ".join(_bx_rep["changed"]) + "]"
+                        except Exception as _bxe2:
+                            print(f"[FO4Export] BSX contents check skipped: {_bxe2}")
                         _bgsm_note = ""
                         try:
                             # export_scene_as_single_nif (this combine path) used to

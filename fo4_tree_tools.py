@@ -533,6 +533,68 @@ class FO4_OT_TreeWindVanilla(Operator):
         return {'FINISHED'}
 
 
+class FO4_OT_RigidSwayNif(Operator):
+    """Rigid Sway (vanilla Idle loop): pick an exported NIF. Every shape with Tree-material wind is split into solid
+    parts (still base or core, stalks with everything on them, leaves) that swing on a self-playing 'Idle'
+    animation, like vanilla banners and GS_Bush01. No shader wind, so nothing breathes or comes loose.
+    The NIF is rewritten in place; the original is kept next to it as <name>.nif.before_rigid_sway.
+    USE for one plant placed on its own that stays OUT of precombines. NOT for clusters or anything scattered and
+    precombined (animated NIFs cannot be precombined; use vertex wind), and NOT on dead trees, stumps or logs
+    (list their materials under Keep still)"""
+    bl_idname = "fo4.rigid_sway_nif"
+    bl_label = "Rigid Sway (vanilla Idle loop)"
+    bl_options = {'REGISTER'}
+
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH')
+    filter_glob: bpy.props.StringProperty(default="*.nif", options={'HIDDEN'})
+    mode: bpy.props.EnumProperty(
+        name="Plant layout",
+        items=[('AUTO', "Automatic", "Core when the biggest part is the lowest and reaches above 60% of the height, "
+                                     "otherwise base + stalks + leaves"),
+               ('STALKS', "Base + stalks + leaves", "Lowest part still; tall parts swing from their foot with "
+                                                    "everything on them; low leaves dip from their inner end"),
+               ('CORE', "Still core + hanging leaves", "Biggest part still; every part that had wind swings from "
+                                                      "where it touches the core")],
+        default='AUTO')
+    stalk_deg: bpy.props.FloatProperty(name="Stalk swing (degrees)", default=3.0, min=0.5, max=15.0)
+    leaf_deg: bpy.props.FloatProperty(name="Leaf swing (degrees)", default=4.0, min=0.5, max=20.0)
+    # Added 2026-12-02 (GSFungusGroup02: dead trees with a Tree material were cut into swinging pieces in game).
+    keep_still: bpy.props.StringProperty(
+        name="Keep still",
+        description="Comma-separated parts of material names that must never swing, e.g. Tree01, DeadTree, Stump, "
+                    "Log. Those shapes are left exactly as they were",
+        default="")
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        import os
+        import shutil
+        from . import rigid_sway
+        src = bpy.path.abspath(self.filepath)
+        if not src.lower().endswith('.nif') or not os.path.isfile(src):
+            self.report({'ERROR'}, "Pick an exported .nif file"); return {'CANCELLED'}
+        bak = src + ".before_rigid_sway"
+        tmp_out = src + ".rigid_sway_new"
+        rep = rigid_sway.apply_rigid_sway(src, tmp_out, mode=self.mode, stalk_deg=self.stalk_deg,
+                                          leaf_deg=self.leaf_deg, keep_still=self.keep_still.split(','))
+        for line in rep["lines"] + rep["warnings"] + rep.get("notes", []):
+            print(f"[RigidSway] {line}")
+        if not rep["changed"]:
+            self.report({'WARNING'}, "Nothing changed: " + "; ".join(rep["warnings"][:2]))
+            return {'CANCELLED'}
+        if not os.path.exists(bak):
+            shutil.copy2(src, bak)
+        os.replace(tmp_out, src)
+        self.report({'INFO'}, "Rigid Sway written: " + "; ".join(rep["lines"][:3]) +
+                    f". Original kept as {os.path.basename(bak)}")
+        for note in rep.get("notes", []):
+            self.report({'WARNING'}, "Rigid Sway: " + note)
+        return {'FINISHED'}
+
+
 class FO4_PT_TreeToolsPanel(_FO4SubPanel):
     """Leaf cards, vanilla tree wind and bark projection"""
     bl_label = "Tree Tools (leaf cards, wind, bark)"
@@ -550,11 +612,20 @@ class FO4_PT_TreeToolsPanel(_FO4SubPanel):
         box.operator("fo4.tree_leaf_cards", icon='MOD_PARTICLE_INSTANCE')
         box.operator("fo4.tree_wind_vanilla", icon='FORCE_WIND')
         box = lay.box()
+        box.label(text="Fat 3D plant parts breathe in wind? (after export)", icon='ANIM')
+        box.operator("fo4.rigid_sway_nif", icon='FILE_MOVIE')
+        col = box.column(align=True)
+        col.label(text="Only for one plant placed on its own,", icon='INFO')
+        col.label(text="kept OUT of precombines (it is animated).")
+        col.label(text="Clusters / scattered + precombined: vertex wind.")
+        col.label(text="Never on dead trees, stumps, logs: Keep still.")
+        box = lay.box()
         box.label(text="Bark (after Auto Unwrap)", icon='TEXTURE')
         box.operator("fo4.project_tiling_texture", icon='IMAGE_DATA')
 
 
-classes = (FO4_OT_ProjectTilingTexture, FO4_OT_TreeLeafCards, FO4_OT_TreeWindVanilla, FO4_PT_TreeToolsPanel)
+classes = (FO4_OT_ProjectTilingTexture, FO4_OT_TreeLeafCards, FO4_OT_TreeWindVanilla, FO4_OT_RigidSwayNif,
+           FO4_PT_TreeToolsPanel)
 
 
 def register():

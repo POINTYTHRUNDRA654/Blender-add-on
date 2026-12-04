@@ -904,6 +904,12 @@ def _bgsm_texture_ref(path: str) -> str:
     """
     if not path:
         return path
+    # Added 2026-12-01 (GSFungus10 pink in game): a path pasted with Windows "Copy as path" keeps its quote
+    # marks, and the material asked for 'GSFungus10_d.dds"', a file that does not exist. Quotes and stray
+    # spaces around the path are removed; a clean path is unchanged.
+    path = path.strip().strip("\"'").strip()
+    if not path:
+        return path
     p = path.replace("/", "\\")
     if p.lower().startswith("textures\\"):
         p = p[len("textures\\"):]
@@ -1635,8 +1641,10 @@ def _bgsm_targets_via_pynifly(filepath, meshes):
         return str(n or "").split(":")[0].strip().lower()
 
     shapes = {}
+    exact = {}
     for s in nf.shapes:
         shapes.setdefault(_norm(s.name), s)
+        exact.setdefault(str(s.name or "").strip().lower(), s)
     parts = _pl.Path(filepath).resolve().parts
     mi = next((i for i, p in enumerate(parts) if p.lower() == "meshes"), None)
     root = _pl.Path(*parts[:mi]) if mi is not None else _pl.Path(filepath).resolve().parent
@@ -1645,7 +1653,13 @@ def _bgsm_targets_via_pynifly(filepath, meshes):
     for m in meshes:
         if not m.data.materials:
             continue
-        s = shapes.get(_norm(m.name)) or shapes.get(_norm(m.get("fo4_original_name")))
+        # Added 2026-12-01 (GSFungusGroup03): parts named 'L2_GSFungusGroup03:0', ':4', ':6' all cut down to
+        # the same name and matched shape ':0', so parts :4/:6 aimed at GSFungusGroup03_Wind.bgsm, found it
+        # "already there", and their own A_Wind/B_Wind files were never written. The full name is tried
+        # first; the cut-down match stays as it was for every other file.
+        s = exact.get(str(m.name or "").strip().lower())
+        if s is None:
+            s = shapes.get(_norm(m.name)) or shapes.get(_norm(m.get("fo4_original_name")))
         if s is None:
             return None
         # PyNifly keeps the material path on the shader block (shape.shader.name);
@@ -1822,6 +1836,52 @@ def keep_existing_reason(dest_path: str, folder: str, src_path: str = "") -> str
 WIND_MATERIAL_SUFFIX = "_Wind"
 
 
+def bgsm_bytes_with_tree(path: str, on: bool = True):
+    """The bytes of the .bgsm at *path* with only its Tree flag set to *on* (added 2026-12-01).
+
+    PyNifly's own BGSM reader finds the file position of the 'tree' field; that one byte is set, the result is
+    read back, and every other field and texture must be unchanged. Returns None when that cannot be done."""
+    import importlib, tempfile
+    _bm = None
+    for modname in ("io_scene_nifly.pyn.bgsmaterial", "io_scene_nifly.bgsmaterial", "bgsmaterial"):
+        try:
+            _bm = importlib.import_module(modname); break
+        except Exception:
+            continue
+    if _bm is None:
+        return None
+    pos = {}
+
+    class _Spy(_bm.BGSMaterial):
+        def read_field(self, fieldname, ftype):
+            pos[fieldname] = self.sourcefile.tell()
+            return super().read_field(fieldname, ftype)
+
+    def _read(p):
+        m = _bm.BGSMaterial(); m.read(p)
+        val = lambda v: repr(list(v)) if hasattr(v, "_length_") else repr(v)
+        f = {k: val(getattr(m, k)) for k, _ in _bm.BGSMaterial._fields_}
+        f["tree"] = bool(m.tree)
+        return f, dict(m.textures)
+    _Spy().read(path)
+    if "tree" not in pos:
+        return None
+    raw = bytearray(open(path, "rb").read())
+    if raw[pos["tree"]] not in (0, 1):
+        return None
+    raw[pos["tree"]] = 1 if on else 0
+    fd, tmp = tempfile.mkstemp(suffix=".bgsm"); os.close(fd)
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(raw)
+        (f0, t0), (f1, t1) = _read(path), _read(tmp)
+    finally:
+        os.remove(tmp)
+    if t0 != t1 or any(f0[k] != f1[k] for k in f0 if k != "tree") or f1["tree"] != bool(on):
+        return None
+    return bytes(raw)
+
+
 def _existing_bgsm_for(mat, shader_name: str, nif_filepath: str = "") -> str:
     """Path of the .bgsm file *shader_name* currently resolves to, or ''.
 
@@ -1901,6 +1961,43 @@ def restore_material_after_wind(mat) -> None:
         del mat["fo4_bgsm_name_before_wind"]
 
 
+def _tile_on_for_wrapping_uvs(obj, data, mat_index: int = 0) -> str:
+    """Added 2026-12-01 (GSVine03): a material seeded from an original BGSM keeps that file's tileFlags. GSVine03's
+    original BGSM had tiling off (unused for years: the old NIF carried its own wrapping shader), while its vines repeat
+    the bark tile ~19 times along V. Once the export linked the NIF to that BGSM, CK/game clamped the texture and
+    everything past the first repeat smeared. Case: UVs of this mesh reach outside 0-1 on an axis whose tile flag is
+    off -> turn that flag on. Meshes whose UVs stay inside 0-1 are written exactly as before."""
+    try:
+        import numpy as _np_t
+        uvl = obj.data.uv_layers.active
+        if uvl is None or not len(uvl.data):
+            return ""
+        a = _np_t.empty(len(uvl.data) * 2, dtype=_np_t.float32)
+        uvl.data.foreach_get("uv", a)
+        a = a.reshape(-1, 2)
+        if len(obj.data.materials) > 1:
+            # only the faces that use this material slot
+            loops = [li for p in obj.data.polygons if p.material_index == mat_index for li in p.loop_indices]
+            if not loops:
+                return ""
+            a = a[loops]
+        eps = 0.001
+        out_u = bool(((a[:, 0] < -eps) | (a[:, 0] > 1 + eps)).any())
+        out_v = bool(((a[:, 1] < -eps) | (a[:, 1] > 1 + eps)).any())
+        turned = []
+        if out_u and not data.tile_u:
+            data.tile_u = True; turned.append("U")
+        if out_v and not data.tile_v:
+            data.tile_v = True; turned.append("V")
+        if turned:
+            msg = f" (turned Tile {'/'.join(turned)} on: the UVs repeat the texture past 0-1)"
+            print(f"[FO4Export] {obj.name}:{msg}")
+            return msg
+    except Exception as exc:
+        print(f"[FO4Export] tile check skipped for {getattr(obj, 'name', obj)}: {exc}")
+    return ""
+
+
 def export_bgsm_to_path(obj, out_path, *, is_lod: bool = False) -> tuple[bool, str]:
     """Write *obj*'s active material's BGSM straight to an explicit
     *out_path*, bypassing the name-guessing in :func:`export_bgsm_for_object`
@@ -1914,14 +2011,33 @@ def export_bgsm_to_path(obj, out_path, *, is_lod: bool = False) -> tuple[bool, s
     _keep = keep_existing_reason(str(out_path), "materials")
     if _keep:
         return (True, _keep)
+    # Added 2026-12-01: a wind copy made by ensure_wind_material is the original file with only Tree turned
+    # on. Rebuilding it from the Blender material dropped settings Blender does not hold
+    # (GSFungusTreeSlim13_Wind / GSFungusWeb_Wind lost their env-map cubemap; others lost non-occluder or
+    # subsurface). Any other material is written as before.
+    _orig_w = mat.get("fo4_bgsm_path") if mat.get("fo4_bgsm_name_before_wind") else None
+    if _orig_w and str(out_path).lower().endswith(WIND_MATERIAL_SUFFIX.lower() + ".bgsm"):
+        try:
+            _raw_w = bgsm_bytes_with_tree(str(_orig_w), True)
+        except Exception as exc:
+            _raw_w = None
+            print(f"[FO4Export] could not copy {_orig_w} with Tree on ({exc}); writing it from the material")
+        if _raw_w is not None:
+            import os as _os_w
+            _os_w.makedirs(_os_w.path.dirname(str(out_path)), exist_ok=True)
+            with open(out_path, "wb") as fh:
+                fh.write(_raw_w)
+            return (True, f"Exported '{mat.name}' -> {out_path} (copy of {_os_w.path.basename(str(_orig_w))} "
+                          f"with Tree on)")
     try:
         import os as _os_bt
         _os_bt.makedirs(_os_bt.path.dirname(str(out_path)), exist_ok=True)
         bgsm_data = blender_mat_to_bgsm(mat, is_lod=is_lod)
+        _tile_note = _tile_on_for_wrapping_uvs(obj, bgsm_data)
         raw = write_bgsm(bgsm_data)
         with open(out_path, "wb") as fh:
             fh.write(raw)
-        return (True, f"Exported '{mat.name}' -> {out_path}")
+        return (True, f"Exported '{mat.name}' -> {out_path}{_tile_note}")
     except Exception as exc:
         return (False, f"Failed to export '{mat.name}': {exc}")
 
@@ -1965,10 +2081,12 @@ def export_bgsm_for_object(
                 results.append((True, _keep))
                 continue
             bgsm_data = blender_mat_to_bgsm(mat, is_lod=is_lod)
+            _slot = next((k for k, m in enumerate(obj.data.materials) if m is mat), 0)
+            _tile_note = _tile_on_for_wrapping_uvs(obj, bgsm_data, _slot)
             raw = write_bgsm(bgsm_data)
             with open(out_path, "wb") as fh:
                 fh.write(raw)
-            results.append((True, f"Exported '{mat.name}' → {out_path}"))
+            results.append((True, f"Exported '{mat.name}' → {out_path}{_tile_note}"))
         except Exception as exc:
             results.append((False, f"Failed to export '{mat.name}': {exc}"))
 

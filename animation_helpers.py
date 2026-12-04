@@ -1373,6 +1373,112 @@ class AnimationHelpers:
             print(f"[AnimationHelpers] one-piece tree wind skipped: {exc}")
             return None
 
+    # Split tree (2026-12-04, Billy's GSFungusTree11): trunk and canopy are SEPARATE meshes of one tree.
+    # Each object used to get its own height ramp, so the trunk swayed up to 1.0 and the canopy started
+    # from 0 where it sits on the trunk. Values from the rule wind written by hand for GSFungusTree11.
+    SPLIT_TREE_TRUNK_TOP = 0.15      # trunk alpha at its top (0 at the ground)
+    SPLIT_TREE_TRUNK_STILL = 0.13    # bottom fraction of the tree height that stays fully still
+    SPLIT_TREE_CANOPY_MAX = 0.55     # canopy alpha at its farthest point from the trunk
+    SPLIT_TREE_REACH = 0.30          # distance from the trunk (fraction of tree height) that reaches the max
+    SPLIT_TREE_TOUCH = 0.03          # canopy must come this close to the trunk (fraction of tree height)
+
+    @staticmethod
+    def _split_tree_parts(mesh_obj):
+        """``(trunk_obj, [canopy objs], ground_z, height)`` when mesh_obj is one part of a tree made of
+        separate meshes, else None. Parts = the other mesh objects with the same parent (a NIF import puts
+        every shape under the root), no UCX_ collision. Clear check, so single-mesh trees never take it:
+        exactly one part reaches the ground, every other part starts well above the ground and touches it."""
+        par = mesh_obj.parent
+        if par is None:
+            return None
+        parts = [o for o in par.children if o.type == 'MESH' and len(o.data.vertices) > 0
+                 and not o.name.upper().startswith(('UCX_', 'BHK'))]       # no collision objects
+        if len(parts) < 2 or mesh_obj not in parts:
+            return None
+        pts = {o.name: [o.matrix_world @ v.co for v in o.data.vertices] for o in parts}
+        zmin = {n: min(p[2] for p in P) for n, P in pts.items()}
+        ground = min(zmin.values())
+        top = max(max(p[2] for p in P) for P in pts.values())
+        H = top - ground
+        if H <= 1e-6:
+            return None
+        trunks = [o for o in parts if zmin[o.name] <= ground + 0.02 * H]
+        if len(trunks) != 1:
+            return None
+        trunk = trunks[0]
+        canopies = [o for o in parts if o is not trunk]
+        try:
+            from mathutils.kdtree import KDTree
+        except ImportError:
+            return None
+        kd = KDTree(len(pts[trunk.name]))
+        for i, p in enumerate(pts[trunk.name]):
+            kd.insert(p, i)
+        kd.balance()
+        for o in canopies:
+            if zmin[o.name] < ground + 0.20 * H:
+                return None
+            # solid 3D canopies only: leaf cards (many tiny loose quads) keep their own leaf-card wind
+            if o.get("fo4_leaf_card") or o.get("fo4_leaf_cards"):
+                return None
+            if AnimationHelpers._mean_piece_size(o) < 50:
+                return None
+            if min(kd.find(p)[2] for p in pts[o.name]) > AnimationHelpers.SPLIT_TREE_TOUCH * H:
+                return None
+        return trunk, canopies, ground, H, kd, pts
+
+    @staticmethod
+    def _mean_piece_size(obj):
+        """Average vertex count of the connected pieces of a mesh (leaf cards: ~4-8, solid parts: hundreds)."""
+        n = len(obj.data.vertices)
+        par = list(range(n))
+
+        def f(x):
+            while par[x] != x:
+                par[x] = par[par[x]]
+                x = par[x]
+            return x
+        for e in obj.data.edges:
+            a, b = f(e.vertices[0]), f(e.vertices[1])
+            if a != b:
+                par[a] = b
+        return n / max(1, len({f(i) for i in range(n)}))
+
+    @staticmethod
+    def _split_tree_trunk_weight(z, ground, H):
+        AH = AnimationHelpers
+        t = (z - ground - AH.SPLIT_TREE_TRUNK_STILL * H) / max(H * (1.0 - AH.SPLIT_TREE_TRUNK_STILL), 1e-6)
+        t = min(max(t, 0.0), 1.0)
+        return AH.SPLIT_TREE_TRUNK_TOP * t * t
+
+    @staticmethod
+    def _split_tree_wind(mesh_obj):
+        """Wind for one part of a split tree (see _split_tree_parts), or None.
+        Trunk: still at the ground, rising to SPLIT_TREE_TRUNK_TOP at its top. Canopy: starts at the
+        trunk's own value at the nearest trunk point (so it stays attached) and rises with the distance
+        from the trunk to SPLIT_TREE_CANOPY_MAX. Same numbers as the hand rule for GSFungusTree11."""
+        AH = AnimationHelpers
+        try:
+            got = AH._split_tree_parts(mesh_obj)
+        except Exception as exc:
+            print(f"[AnimationHelpers] split-tree check skipped: {exc}")
+            return None
+        if got is None:
+            return None
+        trunk, canopies, ground, H, kd, pts = got
+        P = pts[mesh_obj.name]
+        if mesh_obj is trunk:
+            w = [AH._split_tree_trunk_weight(p[2], ground, H) for p in P]
+        else:
+            w = []
+            for p in P:
+                _co, j, d = kd.find(p)
+                base = AH._split_tree_trunk_weight(pts[trunk.name][j][2], ground, H)
+                t = min(max(d / (AH.SPLIT_TREE_REACH * H), 0.0), 1.0) ** 1.2
+                w.append(base + (AH.SPLIT_TREE_CANOPY_MAX - base) * t)
+        mesh_obj["fo4_wind_split_tree"] = "trunk" if mesh_obj is trunk else "canopy"
+        return w
+
     @staticmethod
     def generate_wind_weights(mesh_obj, group_name="Wind", axis='Z', invert=False,
                               base_anchor=0.15, per_piece=True, plant_type='AUTO',
@@ -1466,6 +1572,9 @@ class AnimationHelpers:
             _tree_w = None
             if per_piece and wtype == 'TREE' and wtype not in AnimationHelpers.WIND_CLOTH_TYPES:
                 _tree_w = AnimationHelpers._fused_tree_wind(mesh_obj, coords, _edges)
+                if _tree_w is None:
+                    # new case 2026-12-04: trunk and canopy are separate meshes (GSFungusTree11)
+                    _tree_w = AnimationHelpers._split_tree_wind(mesh_obj)
             if wtype in AnimationHelpers.WIND_CLOTH_TYPES:
                 _mx, _mode = AnimationHelpers.WIND_CLOTH_TYPES[wtype]
                 _pg = mesh_obj.vertex_groups.get(AnimationHelpers.WIND_PIN_GROUP)
