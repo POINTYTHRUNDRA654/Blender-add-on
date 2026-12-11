@@ -64,7 +64,7 @@ _PERSISTENT_PREF_FIELDS = [
     "havok_simplify_value", "havok_force_frame_range",
     # Mesh / UI settings
     "mesh_panel_unified", "optimize_preserve_uvs", "optimize_apply_transforms",
-    "optimize_remove_doubles_threshold",
+    "optimize_remove_doubles_threshold", "untagged_models_in_metres",
     # Toggles
     "auto_install_tools", "auto_register_tools", "auto_install_python",
     "auto_install_pytorch", "advisor_auto_monitor_enabled",
@@ -655,6 +655,18 @@ class FO4AddonPreferences(bpy.types.AddonPreferences):
         name="Unified Mesh Panel",
         description="Show all mesh helpers (basic, collision, advanced) in one box",
         default=True,
+        update=_pref_path_update,
+    )
+
+    # 2026-12-10 (Billy's freeway roots): untagged models 20 m+ exported 70x too small
+    untagged_models_in_metres: bpy.props.BoolProperty(
+        name="My models are built in metres",
+        description=(
+            "Models made in Blender (Meshy, Tripo, hand-made) that did not come in through this add-on's NIF "
+            "import are always scaled x70 to game units on export, whatever their size. Off: only models under "
+            "20 m are scaled (older behaviour). Raw PyNifly NIF imports are never affected"
+        ),
+        default=False,
         update=_pref_path_update,
     )
 

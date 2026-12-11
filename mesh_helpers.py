@@ -2080,6 +2080,63 @@ class MeshHelpers:
         return "tree" in obj.name.lower()
 
     @staticmethod
+    def _stalk_leaf_points(cobj):
+        """Stalk + leaf blades plant (GSFungusSpore11, 2026-12-10): hull pieces for the stalk (in height
+        bands) and for the root end of each blade only, so blade ends stay open. Returns None unless ALL hold:
+        - one separate piece (the stalk) starts at the ground, spans >= 35% of the plant's height and is
+          slender (its widest side <= 35% of its height);
+        - >= 6 other pieces are blades (thinnest PCA axis < 30% of the longest: curved blades measure 0.14-0.27, caps/blobs ~0.35+) holding >= 70% of the
+          non-stalk vertices;
+        - every blade starts within 8% of the plant height of the stalk."""
+        import numpy as np
+        islands = MeshHelpers._raw_islands(cobj)
+        if not islands or len(islands) < 7:
+            return None
+        isl = [np.asarray(p, dtype=float) for p in islands if len(p) >= 20]
+        if len(isl) < 7:
+            return None
+        allp = np.vstack(isl)
+        zmin, zmax = allp[:, 2].min(), allp[:, 2].max()
+        H = zmax - zmin
+        if H <= 0:
+            return None
+        ground = [p for p in isl if p[:, 2].min() <= zmin + 0.05 * H]
+        if not ground:
+            return None
+        stalk = max(ground, key=lambda p: np.ptp(p[:, 2]))
+        sh = np.ptp(stalk[:, 2])
+        if sh < 0.35 * H or max(np.ptp(stalk[:, 0]), np.ptp(stalk[:, 1])) > 0.35 * sh:
+            return None
+        others = [p for p in isl if p is not stalk]
+        blades = []
+        for p in others:
+            c = p - p.mean(0)
+            s = np.linalg.svd(c, compute_uv=False)
+            if s[0] > 0 and s[-1] / s[0] < 0.30:
+                blades.append(p)
+        if len(blades) < 6 or sum(len(b) for b in blades) < 0.7 * sum(len(p) for p in others):
+            return None
+        pieces = []
+        # stalk in height bands (a bent stalk stays tight), bands overlap slightly so there is no gap
+        nb = max(1, int(np.ceil(sh / (0.25 * H))))
+        z0 = stalk[:, 2].min(); step = sh / nb
+        for k in range(nb):
+            lo, hi = z0 + k * step - 0.02 * H, z0 + (k + 1) * step + 0.02 * H
+            band = stalk[(stalk[:, 2] >= lo) & (stalk[:, 2] <= hi)]
+            if len(band) >= 4:
+                pieces.append([tuple(v) for v in band])
+        for b in blades:
+            d = np.linalg.norm(b[:, None, :] - stalk[None, ::max(1, len(stalk) // 400), :], axis=2).min(1)
+            if d.min() > 0.08 * H:
+                return None
+            base = b[d.argmin()]
+            reach = 0.25 * np.linalg.norm(np.ptp(b, 0))
+            keep = b[np.linalg.norm(b - base, axis=1) <= reach]
+            if len(keep) >= 4:
+                pieces.append([tuple(v) for v in keep])
+        return pieces or None
+
+    @staticmethod
     def _tree_core_points(cobj, max_pieces: int = 12):
         """Point lists for compact hulls around a tree's woody core (trunk,
         thick limbs, root flare), or None when no core is found. See
@@ -2243,13 +2300,29 @@ class MeshHelpers:
             except Exception as exc:
                 print(f"[FO4 Add-on] collision piece split skipped: {exc}")
                 piece_points = None
+        # Added 2026-12-10 (GSFungusSpore11 in GSDrainageFlowSTR03): a thin stalk with big separate leaf
+        # blades fanning out from it. One hull per blade (and before that, one hull round the whole plant)
+        # walled off ~1,600 units around a plant whose leaf ends should let the player walk by. Chosen only
+        # by the strict stalk + blades shape check in _stalk_leaf_points; every other mesh keeps the
+        # result it had before.
+        _stalk_leaves = False
+        if not _skin_pieces:
+            try:
+                _sl = MeshHelpers._stalk_leaf_points(collision_obj)
+                if _sl:
+                    piece_points = _sl
+                    _stalk_leaves = True
+                    obj["fo4_collision_stalk_leaves"] = len(_sl)
+            except Exception as exc:
+                print(f"[FO4 Add-on] stalk + leaf blade collision skipped: {exc}")
         # Mushrooms: a hull per clump still fills the space under each cap, so
         # a big mushroom gets one hull for its stem and one for its cap
         # (GSFungs01, 2026-11-14: 12 mushrooms in one hull -> 24 hulls; the
         # player walks between them and under the caps). Vanilla's big fungal
         # trees use mesh collision for the same reason, which PyNifly cannot
         # write safely (empty search tree crashes the Creation Kit).
-        if not _skin_pieces and MeshHelpers._is_mushroom_like(obj):
+        # (skipped for the stalk + blades case above: "Spore" names count as mushroom-like, 2026-12-10)
+        if not _skin_pieces and not _stalk_leaves and MeshHelpers._is_mushroom_like(obj):
             try:
                 # every separate piece on its own: the clump merge above joins mushrooms
                 # whose boxes overlap, and a merged group of stems cannot be split

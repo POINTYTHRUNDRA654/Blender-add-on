@@ -519,7 +519,7 @@ def patch_root_name(exported_path, mesh_type: str) -> dict:
     return report
 
 
-def _patch_havok_material(filepath, material_name: str) -> tuple:
+def _patch_havok_material(filepath, material_name: str, skip_blobs=None) -> tuple:
     """Write the Fallout 4 Havok material for *material_name* into every
     collision shape in *filepath*.
 
@@ -538,6 +538,10 @@ def _patch_havok_material(filepath, material_name: str) -> tuple:
     Skyrim enum name that is also an FO4 material ("STONE", "WOOD"). Names
     that are not FO4 materials are refused rather than written.
 
+    *skip_blobs* (added 2026-12-11): blocks whose raw bytes are in this set are
+    left alone -- collision the file already had before the multi-piece export
+    added new hulls next to it keeps its own material.
+
     Returns (patched_count, message).
     """
     if _bau is None:
@@ -553,6 +557,8 @@ def _patch_havok_material(filepath, material_name: str) -> tuple:
         if "bhk" not in b["type"] and "hkn" not in b["type"].lower():
             continue
         raw_blob = b["blob"]
+        if skip_blobs and bytes(raw_blob) in skip_blobs:
+            continue
         magic_pos = raw_blob.find(_bau.HAVOK_MAGIC)
         if magic_pos < 0:
             continue
@@ -897,6 +903,43 @@ def _hull_counts_bad(blob: bytes) -> bool:
         if npl != (nf + 3) // 4 * 4 or nv % 4:
             return True
     return False
+
+
+def patch_empty_switch_nodes(exported_path) -> dict:
+    """Remove NiSwitchNodes that have no children (case added 2026-12-11).
+
+    GSFungusVines01.nif carried an empty NiSwitchNode (no children, active
+    index 0) from an older export; every re-export kept it. Creation Kit's
+    model loader asks a switch node for its active child, reads entry 0 of the
+    empty list and crashes (EXCEPTION_ACCESS_VIOLATION reading 0x0 with the
+    NiSwitchNode in RDI; CKPE dump 2026-12-11). None of 224,214 vanilla NIFs
+    has an empty switch node. It holds nothing, so removing it changes nothing
+    in game. Files without one are not touched at all.
+    """
+    report = {"restored": [], "could_not_restore": []}
+    try:
+        from . import nif_blocks as _nb
+    except Exception:
+        try:
+            import nif_blocks as _nb
+        except Exception as exc:
+            report["could_not_restore"].append(f"empty switch node check ({exc})")
+            return report
+    try:
+        data = open(exported_path, "rb").read()
+        if b"NiSwitchNode" not in data:
+            return report
+        n = _nb.Nif(data)
+        kill = [i for i, (t, _d) in enumerate(n.blocks) if t == "NiSwitchNode" and not n.node(i)["kids"]]
+        if not kill:
+            return report
+        n.delete(kill)
+        with open(exported_path, "wb") as fh:
+            fh.write(n.to_bytes())
+        report["restored"].append(f"removed {len(kill)} empty switch node(s) (Creation Kit crashes on them)")
+    except Exception as exc:
+        report["could_not_restore"].append(f"empty switch node check ({exc})")
+    return report
 
 
 def patch_convex_hull_planes(exported_path) -> dict:
@@ -1291,7 +1334,82 @@ def _header_strings(data: bytes):
     return out
 
 
+def _split_loose_collision_parts(objs):
+    """Added 2026-12-10 (GSFungusbowl03: one collision object holding three
+    separate bowl-shaped pieces, 58/45/25 verts, came out of export as ONE
+    convex hull around all three bowls -- an invisible wall that kept the
+    player away from the plant). A collision object whose mesh has two or
+    more loose parts (each >= 4 verts) is split into temporary objects, one
+    per part, so every part becomes its own hull. Objects with one part, and
+    sphere collision, pass through untouched (the earlier behaviour).
+    Returns (objects to hull, temporary objects to remove afterwards)."""
+    import bpy
+    out, tmp = [], []
+    for o in objs:
+        if o.get('pynCollisionShapeType', 'polytope') == 'sphere':
+            out.append(o)
+            continue
+        me = o.data
+        parent = list(range(len(me.vertices)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        for e in me.edges:
+            a, b = find(e.vertices[0]), find(e.vertices[1])
+            if a != b:
+                parent[a] = b
+        groups = {}
+        for i in range(len(me.vertices)):
+            groups.setdefault(find(i), []).append(i)
+        parts = [g for g in groups.values() if len(g) >= 4]
+        if len(parts) < 2:
+            out.append(o)
+            continue
+        for k, part in enumerate(sorted(parts, key=len, reverse=True)):
+            idx = {v: n for n, v in enumerate(part)}
+            faces = [[idx[v] for v in p.vertices] for p in me.polygons if p.vertices[0] in idx]
+            m = bpy.data.meshes.new(f"{o.name}_part{k:02d}")
+            m.from_pydata([tuple(me.vertices[v].co) for v in part], [], faces)
+            t = bpy.data.objects.new(f"{o.name}_part{k:02d}", m)
+            bpy.context.scene.collection.objects.link(t)
+            t.matrix_world = o.matrix_world.copy()
+            for key in ('pynCollisionShapeType', 'fo4_havok_material'):
+                if key in o:
+                    t[key] = o[key]
+            out.append(t)
+            tmp.append(t)
+    return out, tmp
+
+
 def patch_native_collision_multi(exported_path, collision_objs) -> dict:
+    """Entry point: splits collision objects that hold several loose pieces
+    (see _split_loose_collision_parts), then attaches the pieces. With no
+    such object this is exactly the earlier call."""
+    objs = [o for o in (collision_objs or []) if o is not None and o.type == 'MESH']
+    try:
+        parts, tmp = _split_loose_collision_parts(objs)
+    except Exception as exc:
+        print(f"[FO4Export] loose-part split skipped: {exc}")
+        parts, tmp = objs, []
+    if not tmp:
+        return _patch_native_collision_pieces(exported_path, collision_objs)
+    try:
+        report = _patch_native_collision_pieces(exported_path, parts, physics_from=objs[0])
+        report["restored"].append(
+            f"collision object(s) with separate pieces split into {len(parts)} hulls (one per piece)")
+        return report
+    finally:
+        import bpy
+        for t in tmp:
+            me = t.data
+            bpy.data.objects.remove(t, do_unlink=True)
+            bpy.data.meshes.remove(me)
+
+
+def _patch_native_collision_pieces(exported_path, collision_objs, physics_from=None) -> dict:
     """Attach several convex collision pieces, each as its own one-body
     bhkPhysicsSystem on its own bhkNPCollisionObject (piece 0 on the root
     node, piece i on a child NiNode). This is how openings (doorways, cave
@@ -1341,11 +1459,18 @@ def patch_native_collision_multi(exported_path, collision_objs) -> dict:
     try:
         exp = _load(exported_path)
         keep_root = exp.root.collision_object is not None   # existing collision stays as it is
-        types0, _o0, _s0 = _block_layout(open(exported_path, "rb").read())
+        _before_bytes = open(exported_path, "rb").read()
+        types0, _o0, _s0 = _block_layout(_before_bytes)
+        # physics blocks already in the file (kept as they are by the material step below)
+        try:
+            _existing_phys_blobs = {bytes(b["blob"]) for b in _bau._parse_nif_blocks(_before_bytes)[0]
+                                    if b["type"] == 'bhkPhysicsSystem'} if _bau is not None else set()
+        except Exception:
+            _existing_phys_blobs = set()
         existing_colls = sum(1 for t in types0 if t == 'bhkNPCollisionObject')
         existing_phys = sum(1 for t in types0 if t == 'bhkPhysicsSystem')
         sf = HAVOC_SCALE_FACTOR * game_collision_sf.get(exp.game, 1.0)
-        first = objs[0]
+        first = physics_from if physics_from is not None else objs[0]
         rb = first.rigid_body
         physics = PhysicsProps(
             is_dynamic=False,
@@ -1429,6 +1554,22 @@ def patch_native_collision_multi(exported_path, collision_objs) -> dict:
             struct.pack_into('<I', data, off + 10, 0)      # body_id
         with open(exported_path, "wb") as fh:
             fh.write(data)
+        # Case added 2026-12-11 (GSFungusVines01 / GSFungusbowl03): the one-hull-per-piece path never wrote the
+        # Havok material, so every piece kept PyNifly's template value, Plastic (0x7DFA6E05), although the
+        # collision was Grass. Same source as the single-hull path (fo4_havok_material, then the PyNifly
+        # bhkMaterial), written onto the NEW hulls only; collision the file already had keeps its material.
+        material_name = str(first.get("fo4_havok_material", "") or "")
+        if not material_name:
+            try:
+                material_name = first.pyn_collshape.bhkMaterial if hasattr(first, 'pyn_collshape') else ""
+            except Exception:
+                material_name = ""
+        if material_name:
+            patched, mat_msg = _patch_havok_material(exported_path, material_name, skip_blobs=_existing_phys_blobs)
+            if patched:
+                report["restored"].append(f"Havok material ({material_name}) on {patched} new hull(s)")
+            else:
+                report["could_not_restore"].append(f"Havok material ({mat_msg})")
         report["restored"].append(
             f"Havok collision ({len(shapes)} convex pieces, one physics system each"
             + (f", added next to the {existing_colls} collision(s) the file already had)" if keep_root else ")"))

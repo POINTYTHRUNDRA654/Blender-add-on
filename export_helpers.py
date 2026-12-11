@@ -23,12 +23,16 @@ class ExportHelpers:
     # (restored from the original NIF, or given a placeholder), shown in the
     # export message instead of only the console.
     _uv_notes = []
+    _scale_notes = []   # 2026-12-10: unit-scale decisions for untagged models (see _infer_fo4_scale_for_untagged)
 
     @staticmethod
     def _take_uv_notes() -> str:
         notes = list(dict.fromkeys(ExportHelpers._uv_notes))
         ExportHelpers._uv_notes.clear()
-        return ("  [UV: " + "; ".join(notes) + "]") if notes else ""
+        snotes = list(dict.fromkeys(ExportHelpers._scale_notes))
+        ExportHelpers._scale_notes.clear()
+        return ((("  [UV: " + "; ".join(notes) + "]") if notes else "")
+                + (("  [Scale: " + "; ".join(snotes) + "]") if snotes else ""))
 
     # Vertex group names used exclusively for FO4 procedural wind on vegetation.
     # Meshes whose groups are all in this set don't need an armature to export.
@@ -1171,6 +1175,41 @@ class ExportHelpers:
                 return _FO4_UNIT_SCALE_INV
         except Exception:
             pass
+        # Case added 2026-12-10 (Billy's freeway roots): models built in Blender
+        # metres that are 20 m or longer (a 32.6 m Meshy root) fell through to
+        # "already game units" and exported 70x too small (32.6 units = 0.46 m).
+        # Size alone cannot tell a 32 m metre model from a 32-unit game-unit
+        # one, so this case is chosen by an explicit preference ("My models are
+        # built in metres"), and never for a raw PyNifly NIF import (those carry
+        # pyn* markers and really are in game units). Without the preference
+        # the old result (None) stays, but the export message now says so.
+        try:
+            big = max(obj.dimensions)
+            from_nif = any(str(k).lower().startswith("pyn") for k in obj.keys())
+            prefs = None
+            try:
+                from . import preferences as _pr
+                prefs = _pr.get_preferences()
+            except Exception:
+                prefs = None
+            # per-file switch too (scene property), for one .blend or when prefs are unavailable
+            try:
+                scene_flag = bool(bpy.context.scene.get("fo4_untagged_models_in_metres", False))
+            except Exception:
+                scene_flag = False
+            if (not from_nif and (scene_flag or (prefs is not None
+                    and getattr(prefs, "untagged_models_in_metres", False)))):
+                ExportHelpers._scale_notes.append(
+                    f"'{obj.name}' ({big:.1f} m) treated as metres (preference on): x70 to "
+                    f"{big * _FO4_UNIT_SCALE_INV:.0f} game units")
+                return _FO4_UNIT_SCALE_INV
+            if not from_nif:
+                ExportHelpers._scale_notes.append(
+                    f"WARNING: '{obj.name}' is {big:.1f} Blender units with no unit tag; exported "
+                    f"as GAME units ({big:.1f} units = {big / _FO4_UNIT_SCALE_INV:.2f} m in game). If you "
+                    f"built it in metres, turn on 'My models are built in metres' (Settings) and export again")
+        except Exception:
+            pass
         return None
 
     @staticmethod
@@ -1718,6 +1757,7 @@ class ExportHelpers:
         that case so the user can clean up the mesh.
         """
         ExportHelpers._uv_notes.clear()
+        ExportHelpers._scale_notes.clear()
 
         if not filepath or not str(filepath).strip():
             return False, "Export filepath is empty — choose a destination file first"
@@ -2221,6 +2261,9 @@ class ExportHelpers:
                         _sc_summary = _nrt.summarize(_nrt.patch_scaled_collision_nodes(filepath))
                         if _sc_summary:
                             _roundtrip_note += f"  [{_sc_summary}]"
+                        _sw_summary = _nrt.summarize(_nrt.patch_empty_switch_nodes(filepath))   # 2026-12-11
+                        if _sw_summary:
+                            _roundtrip_note += f"  [{_sw_summary}]"
                         # shared collision of the original (a building's walls +
                         # NavCut bodies in one system) goes back exactly
                         _rs_src = obj.get("fo4_source_nif")
@@ -2775,6 +2818,7 @@ class ExportHelpers:
             ``(True, message)`` on success, ``(False, error_message)`` on failure.
         """
         ExportHelpers._uv_notes.clear()
+        ExportHelpers._scale_notes.clear()
         # Collect all exportable (non-collision) mesh objects, from the
         # explicit *objects* subset when given, else the whole scene.
         source_objs = objects if objects else scene.objects
@@ -3140,6 +3184,9 @@ class ExportHelpers:
                             _sc_summary = _nrt.summarize(_nrt.patch_scaled_collision_nodes(filepath))
                             if _sc_summary:
                                 _leaf_note += f"  [{_sc_summary}]"
+                            _sw_summary = _nrt.summarize(_nrt.patch_empty_switch_nodes(filepath))   # 2026-12-11
+                            if _sw_summary:
+                                _leaf_note += f"  [{_sw_summary}]"
                             # shared collision of the original NIF(s) these objects came from
                             for _rs_src in sorted({str(o.get("fo4_source_nif")) for o in (objects or meshes)
                                                    if o.get("fo4_source_nif")}):

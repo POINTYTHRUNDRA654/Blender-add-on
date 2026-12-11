@@ -4755,6 +4755,10 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
             text="Show all mesh helpers in one box (vs split basic/advanced)",
             icon='BLANK1',
         )
+        # 2026-12-10: unit choice for models made in Blender (see export_helpers._infer_fo4_scale_for_untagged)
+        if prefs is not None and hasattr(prefs, "untagged_models_in_metres"):
+            ui_box.prop(prefs, "untagged_models_in_metres")
+            ui_box.label(text="On: Meshy/Tripo/hand-made models export x70 at any size", icon='BLANK1')
 
         # ── Asset Paths ───────────────────────────────────────────────────────
         _draw_game_path_box(layout, context)
