@@ -161,6 +161,9 @@ _FO4_SYSTEM_CONTEXT = (
     "    for the user's own SS2_ImportStageData.pas xEdit script)\n\n"
 
     "KEY WORKFLOWS:\n"
+    "- KEEP TEXTURES DURING DECIMATION: Smart Decimate or Decimate to FO4 Target → Keep Texture (on by default).\n"
+    "  Repeated clicks bake from the original mesh. PNGs go in decimate_bakes beside the blend or in temp if unsaved.\n"
+    "  Use F3 → Forget Decimate Source to start fresh from the current mesh.\n"
     "1. MESH PREP (always do this first): select mesh → Mesh Helpers → 'Prepare External Mesh for FO4'\n"
     "   Fixes: transforms, UV name, extra UVs, material, merged doubles, non-manifold edges\n"
     "2. VEGETATION: Prepare mesh → Thicken Flat Planes (Cross Card) → Smart Wind + FO4 Export Prep\n"

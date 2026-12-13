@@ -6124,6 +6124,38 @@ class FO4_OT_AutoRepairMesh(Operator):
         return {'FINISHED'}
 
 
+def _decimate_with_options(context, obj, keep_texture, **options):
+    if keep_texture:
+        from . import decimate_texture_keeper
+        return decimate_texture_keeper.decimate(context, obj, **options)
+    return advanced_mesh_helpers.AdvancedMeshHelpers.smart_decimate(obj, **options)
+
+
+def _draw_decimate_texture(layout, context, operator):
+    layout.prop(operator, "keep_texture")
+    obj = context.active_object
+    if obj and obj.get("fo4_decimate_source"):
+        layout.label(text="Forget Decimate Source in F3 to start from this mesh.", icon='INFO')
+
+
+class FO4_OT_ForgetDecimateSource(Operator):
+    """Use the current mesh as the source for the next texture-preserving reduction"""
+    bl_idname = "fo4.forget_decimate_source"
+    bl_label = "Forget Decimate Source"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and obj.type == 'MESH' and bool(obj.get("fo4_decimate_source"))
+
+    def execute(self, context):
+        from . import decimate_texture_keeper
+        decimate_texture_keeper.forget_source(context.active_object)
+        self.report({'INFO'}, "The next Keep Texture reduction starts from this mesh")
+        return {'FINISHED'}
+
+
 class FO4_OT_SmartDecimate(Operator):
     """Intelligently reduce polygon count with feature preservation"""
     bl_idname = "fo4.smart_decimate"
@@ -6161,6 +6193,12 @@ class FO4_OT_SmartDecimate(Operator):
         default=True
     )
     
+    keep_texture: BoolProperty(
+        name="Keep Texture",
+        description="Bake textures from the original mesh onto the reduced mesh",
+        default=True,
+    )
+
     def execute(self, context):
         obj = context.active_object
         
@@ -6174,12 +6212,12 @@ class FO4_OT_SmartDecimate(Operator):
 
         # Decimate mesh
         if self.method == 'TARGET':
-            success, message, stats = advanced_mesh_helpers.AdvancedMeshHelpers.smart_decimate(
-                obj, target_poly_count=self.target_poly_count, preserve_uvs=self.preserve_uvs
+            success, message, stats = _decimate_with_options(
+                context, obj, self.keep_texture, target_poly_count=self.target_poly_count, preserve_uvs=self.preserve_uvs
             )
         else:
-            success, message, stats = advanced_mesh_helpers.AdvancedMeshHelpers.smart_decimate(
-                obj, ratio=self.ratio, preserve_uvs=self.preserve_uvs
+            success, message, stats = _decimate_with_options(
+                context, obj, self.keep_texture, ratio=self.ratio, preserve_uvs=self.preserve_uvs
             )
         
         if success:
@@ -6204,6 +6242,7 @@ class FO4_OT_SmartDecimate(Operator):
         else:
             layout.prop(self, "target_poly_count")
         layout.prop(self, "preserve_uvs")
+        _draw_decimate_texture(layout, context, self)
 
 
 class FO4_OT_DecimateToFO4(Operator):
@@ -6216,6 +6255,12 @@ class FO4_OT_DecimateToFO4(Operator):
     bl_idname = "fo4.decimate_to_fo4"
     bl_label = "Decimate to FO4 Target"
     bl_options = {'REGISTER', 'UNDO'}
+
+    keep_texture: BoolProperty(
+        name="Keep Texture",
+        description="Bake textures from the original mesh onto the reduced mesh",
+        default=True,
+    )
 
     def execute(self, context):
         obj = context.active_object
@@ -6239,8 +6284,8 @@ class FO4_OT_DecimateToFO4(Operator):
             self.report({'INFO'}, f"Already at or below target ({current:,} tris ≤ {target:,})")
             return {'FINISHED'}
 
-        success, message, stats = advanced_mesh_helpers.AdvancedMeshHelpers.smart_decimate(
-            obj, target_poly_count=target, preserve_uvs=True
+        success, message, stats = _decimate_with_options(
+            context, obj, self.keep_texture, target_poly_count=target, preserve_uvs=True
         )
         if success:
             # tri_count_after is the real post-decimate triangle count
@@ -6252,6 +6297,7 @@ class FO4_OT_DecimateToFO4(Operator):
             pct = stats.get('reduction_percent', 0)
             self.report(
                 {'INFO'},
+                message if stats.get("texture_bake") else
                 f"Decimated: {current:,} → {after_tris:,} tris ({pct:.1f}% reduction)",
             )
             if isinstance(after_tris, int) and after_tris > 65535:
@@ -6294,6 +6340,7 @@ class FO4_OT_DecimateToFO4(Operator):
 
         layout.separator()
         layout.prop(context.scene, "fo4_imageto3d_target_poly")
+        _draw_decimate_texture(layout, context, self)
 
 
 class FO4_OT_SplitMeshPolyLimit(Operator):
@@ -18172,6 +18219,7 @@ classes = (
     # FO4_OT_SelfTest - moved to setup_operators.py (registered before this module)
     FO4_OT_AnalyzeMeshQuality,
     FO4_OT_AutoRepairMesh,
+    FO4_OT_ForgetDecimateSource,
     FO4_OT_SmartDecimate,
     FO4_OT_DecimateToFO4,
     FO4_OT_SplitMeshPolyLimit,

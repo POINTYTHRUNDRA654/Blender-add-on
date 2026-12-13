@@ -126,6 +126,14 @@ The root panel. Always visible at the top of the tab.
 ### Optimize
 - **Decimate Mesh** — reduces polygon count. Sets a target face count.
   *Use to stay under the 65535 vert limit.*
+- **Smart Decimate / Decimate to FO4 Target** — leave **Keep Texture** on
+  to transfer image maps from the original mesh. Each reduction reuses the
+  saved full-detail source. It retains clean UVs and tries angle-based or
+  minimum-stretch unwrap before Smart UV when the layout needs repair. It saves the baked PNGs
+  in `decimate_bakes` beside the blend, or in the temporary folder for an
+  unsaved blend. Use **F3 → Forget Decimate Source** to start from the current
+  mesh on the next reduction. Turn off **Keep Texture** for a geometry-only
+  reduction.
 - **Merge by Distance** — welds overlapping vertices. Use after boolean ops.
 - **Smooth Normals (FO4)** — applies Auto Smooth at 60° (FO4 standard).
 
