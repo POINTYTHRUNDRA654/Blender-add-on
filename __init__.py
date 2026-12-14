@@ -519,6 +519,17 @@ def register():
     print(f"Mossy Industries blender addon v{addon_version_string} - Initializing for Blender {version_string}")
     print(f"  Phase 1: registering {len(_PHASE1_MODULES)} core modules...")
 
+    # Workflow layout (Billy 2026-12-14): numbered process stages; existing panels are moved under them
+    # unchanged. Must run before any module registers its panels. Failure = old layout, nothing else changes.
+    _wl = _try_import("workflow_layout")
+    if _wl is not None:
+        try:
+            _wl.register()
+            _n_moved, _missing = _wl.apply(modules)
+            print(f"  Workflow layout: {_n_moved} panels placed in process order" + (f" (not found: {', '.join(_missing)})" if _missing else ""))
+        except Exception as _e:
+            print(f"\u26a0 Workflow layout skipped: {_e}")
+
     for module in _PHASE1_MODULES:
         try:
             module.register()
@@ -820,6 +831,12 @@ def unregister():
 
             traceback.print_exc()
 
+    try:
+        _wl = _try_import("workflow_layout")
+        if _wl is not None:
+            _wl.unregister()
+    except Exception:
+        pass
     print("Mossy Industries blender addon unregistered")
 
 
