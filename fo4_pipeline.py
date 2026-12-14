@@ -538,7 +538,7 @@ class FO4_OT_PipelineWeapon(Operator):
         obj = context.active_object
         if obj:
             blend_dir = os.path.dirname(bpy.data.filepath) if bpy.data.filepath else ""
-            self.filepath = os.path.join(blend_dir or _DOWNLOADS, f"{obj.name}_weapon.nif")
+            self.filepath = os.path.join(blend_dir or _DOWNLOADS, f"{_pu_safe(obj.name)}_weapon.nif")
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
@@ -722,7 +722,7 @@ class FO4_OT_PipelineFlora(Operator):
         obj = context.active_object
         if obj:
             blend_dir = os.path.dirname(bpy.data.filepath) if bpy.data.filepath else ""
-            self.filepath = os.path.join(blend_dir or _DOWNLOADS, f"{obj.name}_flora.nif")
+            self.filepath = os.path.join(blend_dir or _DOWNLOADS, f"{_pu_safe(obj.name)}_flora.nif")
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
@@ -843,7 +843,7 @@ class FO4_OT_PipelineNavMesh(Operator):
         obj = context.active_object
         if obj:
             blend_dir = os.path.dirname(bpy.data.filepath) if bpy.data.filepath else ""
-            self.filepath = os.path.join(blend_dir or _DOWNLOADS, f"{obj.name}_navmesh.fbx")
+            self.filepath = os.path.join(blend_dir or _DOWNLOADS, f"{_pu_safe(obj.name)}_navmesh.fbx")
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
@@ -978,7 +978,7 @@ class FO4_OT_PipelineTRIMorphs(Operator):
         obj = context.active_object
         if obj:
             blend_dir = os.path.dirname(bpy.data.filepath) if bpy.data.filepath else ""
-            self.filepath = os.path.join(blend_dir or _DOWNLOADS, f"{obj.name}.tri")
+            self.filepath = os.path.join(blend_dir or _DOWNLOADS, f"{_pu_safe(obj.name)}.tri")
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
@@ -1320,3 +1320,10 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except Exception:
             pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default

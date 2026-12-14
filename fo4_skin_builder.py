@@ -794,7 +794,7 @@ class FO4_OT_SkinBakeOriginal(Operator):
     def execute(self, context):
         st = context.scene.fo4_skin_builder
         lo = context.active_object
-        name = (st.name or (lo.name if lo else "Skin")).replace(" ", "_")
+        name = _pu_safe((st.name or (lo.name if lo else "Skin")).replace(" ", "_"))
         out_root = bpy.path.abspath(st.out_root) or OUT_ROOT
         ok, lines, files = bake_original_onto_remesh(
             lo, bpy.path.abspath(st.original), out_root, st.game_folder, name, size=int(st.size),
@@ -886,3 +886,10 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except Exception:
             pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default

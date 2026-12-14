@@ -206,7 +206,7 @@ def _tag_objects(objects: list, fbx_source: str, mod_folder: str,
             # CK-exported FBX names objects after their base-record EditorID.
             # Users will need to map these to actual NIF paths via xEdit CSV
             # or by naming objects to match their NIF path.
-            safe_name = obj.name.replace(" ", "_")
+            safe_name = _pu_safe(obj.name.replace(" ", "_"))
             obj[_PROP_NIF_PATH] = f"Meshes/{safe_name}.nif"
 
         if ref:
@@ -261,7 +261,7 @@ def _resolve_nif_path(obj, mod_folder: str) -> str:
             os.path.join(mod_folder, "Meshes", fname)
         )
 
-    safe = obj.name.replace(" ", "_")
+    safe = _pu_safe(obj.name.replace(" ", "_"))
     return os.path.normpath(
         os.path.join(mod_folder, "Meshes", f"{safe}.nif")
     )
@@ -987,3 +987,10 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except Exception:
             pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default

@@ -216,7 +216,7 @@ class FO4_OT_ProjectTilingTexture(Operator):
                 obj.data.materials.append(m)
         notes = []
         col = _img_array(results['color'])
-        png = os.path.join(out_dir, f"{name}_d.png")
+        png = os.path.join(out_dir, f"{_pu_safe(name)}_d.png")
         results['color'].filepath_raw = png
         results['color'].file_format = 'PNG'
         results['color'].save()
@@ -240,12 +240,12 @@ class FO4_OT_ProjectTilingTexture(Operator):
         if self.normal_spread <= 0:
             nrm[..., 0] = nrm[..., 1] = 0.5
             nrm[..., 2] = 1.0
-        _save_rgba(nrm, os.path.join(out_dir, f"{name}_n.png"))
+        _save_rgba(nrm, os.path.join(out_dir, f"{_pu_safe(name)}_n.png"))
         spec = np.zeros(h.shape + (4,), np.float32)
         spec[..., 0] = (9 + 14 * (1 - h)) / 255.0   # specular: low like vanilla bark
         spec[..., 1] = (14 + 30 * (1 - h)) / 255.0  # smoothness
         spec[..., 3] = 1.0
-        _save_rgba(spec, os.path.join(out_dir, f"{name}_s.png"))
+        _save_rgba(spec, os.path.join(out_dir, f"{_pu_safe(name)}_s.png"))
         for img in results.values():
             bpy.data.images.remove(img)
         made = []
@@ -645,3 +645,10 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except Exception:
             pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default

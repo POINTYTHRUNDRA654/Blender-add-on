@@ -2372,7 +2372,9 @@ class AnimationHelpers:
             bpy.context.view_layer.objects.active = arm_obj
             bpy.ops.object.mode_set(mode='EDIT')
             bone = arm.edit_bones.new("Wind")
-            pivot = mesh_world.translation if mesh_world is not None else mesh_obj.location
+            # 2026-12-14: this copy referenced 'mesh_world', which only exists in apply_wind (NameError found by the
+            # every-button test). World location of the mesh, as apply_wind uses.
+            pivot = mesh_obj.matrix_world.translation.copy()
             bone.head = pivot
             bone.tail = pivot + Vector((0.0, 0.0, 0.1))
             bpy.ops.object.mode_set(mode='OBJECT')

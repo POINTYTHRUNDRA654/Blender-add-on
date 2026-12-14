@@ -736,7 +736,7 @@ def _ensure_textures_on_disk(obj, mesh_path):
             return False, "no mesh object"
 
         mesh_dir = os.path.dirname(mesh_path)
-        stem = obj.name.replace(" ", "_")[:63] or "FO4_Asset"
+        stem = _pu_safe(obj.name.replace(" ", "_")[:63] or "FO4_Asset")
         tex_dir = os.path.join(mesh_dir, "textures")
 
         # 1. Find a source image: sidecar diffuse first, else a packed material image.
@@ -1148,3 +1148,10 @@ def register():
 def unregister():
     """Unregister Hunyuan3D helper functions"""
     pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default

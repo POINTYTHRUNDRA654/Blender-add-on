@@ -565,7 +565,7 @@ def prep_precombine(collection=None, mod_folder: str = "") -> List[str]:
         nif_path = obj.get("fo4_nif_path", "")
         if not nif_path:
             # Derive a path from the object name
-            safe_name = obj.name.replace(" ", "_").replace(".", "_")
+            safe_name = _pu_safe(obj.name.replace(" ", "_").replace(".", "_"))
             nif_path = f"Meshes/MossyMod/{safe_name}.nif"
             obj["fo4_nif_path"] = nif_path
             log.append(f"  Auto-assigned NIF path: {nif_path}")
@@ -1025,3 +1025,10 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except Exception:
             pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default

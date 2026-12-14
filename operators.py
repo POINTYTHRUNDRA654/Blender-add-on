@@ -5023,6 +5023,11 @@ class FO4_OT_ExportMeshWithCollision(Operator):
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
+        # 2026-12-14 (every-button test): check the destination BEFORE building collision, so a missing file name
+        # no longer leaves a new collision object behind in the scene.
+        if not (self.filepath or "").strip():
+            self.report({'ERROR'}, "Export filepath is empty — choose a destination file first")
+            return {'CANCELLED'}
 
         # record choice on the source object
         obj.fo4_collision_type = self.collision_type
@@ -8273,7 +8278,7 @@ class FO4_OT_RebakeTextureToNewUV(Operator):
             out_path = stem + '_rebaked.png'
         else:
             tmp_dir = tempfile.gettempdir()
-            out_path = os.path.join(tmp_dir, (src_image.name or "rebaked") + '_rebaked.png')
+            out_path = os.path.join(tmp_dir, _pu_safe(src_image.name or "rebaked") + '_rebaked.png')
 
         bake_img_name = (src_image.name or "texture") + "_rebaked"
         bake_img = bpy.data.images.new(bake_img_name, width=res, height=res, alpha=True)
@@ -12166,7 +12171,7 @@ class FO4_OT_RetopologizeAndBake(Operator):
                     image.pack()
                     status_parts.append(f"{label} baked (packed, unsaved .blend)")
                     continue
-                png_path = _os.path.join(save_dir, f"{image.name}.png")
+                png_path = _os.path.join(save_dir, f"{_pu_safe(image.name)}.png")
                 image.filepath_raw = png_path
                 image.file_format = 'PNG'
                 image.save()
@@ -12847,7 +12852,7 @@ class FO4_OT_BakeVegetationAO(Operator):
                 blend_path = bpy.data.filepath
                 if blend_path:
                     save_dir = os.path.dirname(blend_path)
-                    ao_save_path = os.path.join(save_dir, f"{image_name}.png")
+                    ao_save_path = os.path.join(save_dir, f"{_pu_safe(image_name)}.png")
                     image.filepath_raw = ao_save_path
                     image.file_format = 'PNG'
                     image.save()
@@ -12864,7 +12869,7 @@ class FO4_OT_BakeVegetationAO(Operator):
                     blend_path = bpy.data.filepath
                     if blend_path:
                         save_dir = _os2.path.dirname(blend_path)
-                        diff_save_path = _os2.path.join(save_dir, f"{new_diff_img.name}.png")
+                        diff_save_path = _os2.path.join(save_dir, f"{_pu_safe(new_diff_img.name)}.png")
                         new_diff_img.filepath_raw = diff_save_path
                         new_diff_img.file_format = 'PNG'
                         new_diff_img.save()
@@ -19243,3 +19248,10 @@ def unregister():
                 delattr(bpy.types.WindowManager, prop)
             except Exception:
                 pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default
