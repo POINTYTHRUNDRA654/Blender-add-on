@@ -1041,9 +1041,9 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             box.label(text="LOD Meshes (Level of Detail)", icon='OUTLINER_OB_MESH')
             sub = box.column(align=True)
             sub.scale_y = 0.75
-            sub.label(text="Generated in Setup → FO4: LOD + Collision", icon='INFO')
-            sub.label(text="Pipeline — handles LOD1–3, billboard, collision,", icon='INFO')
-            sub.label(text="and NIF export together in one step.", icon='INFO')
+            sub.label(text="Use 8. LOD → Generate FO4 LOD Meshes —", icon='INFO')
+            sub.label(text="handles LOD1–3, billboard, collision,", icon='BLANK1')
+            sub.label(text="and NIF export together in one step.", icon='BLANK1')
             box.separator()
 
             # ── Advanced Mesh Tools ─────────────────────────────────────
@@ -1330,9 +1330,9 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             lod_box.label(text="LOD Meshes (Level of Detail)", icon='OUTLINER_OB_MESH')
             sub = lod_box.column(align=True)
             sub.scale_y = 0.75
-            sub.label(text="Generated in Setup → FO4: LOD + Collision", icon='INFO')
-            sub.label(text="Pipeline — handles LOD1–3, billboard, collision,", icon='INFO')
-            sub.label(text="and NIF export together in one step.", icon='INFO')
+            sub.label(text="Use 8. LOD → Generate FO4 LOD Meshes —", icon='INFO')
+            sub.label(text="handles LOD1–3, billboard, collision,", icon='BLANK1')
+            sub.label(text="and NIF export together in one step.", icon='BLANK1')
 
             adv_box = layout.box()
             adv_box.label(text="Advanced Mesh Tools", icon='MODIFIER')
@@ -1919,27 +1919,16 @@ class FO4_PT_LODCollisionPipeline(_FO4SubPanel):
         obj = context.active_object
         has_mesh = bool(obj and obj.type == 'MESH')
 
-        # ── LOD Generation ───────────────────────────────────────────────
+        # ── LOD Generation (Stage 8 front door lives directly above) ─────
         lod_box = layout.box()
-        lod_box.label(text="Step 1 — Generate LODs", icon='MOD_DECIM')
-        lod_box.label(text="LOD0=original  LOD1=30%  LOD2=12%  LOD3=8%", icon='DOT')
-        # Two buttons so separate models and the pieces of one model never get
-        # mixed up (Billy, 2026-11-09): merging separately loaded plants with a
-        # cliff gave one LOD whose textures mixed both.
+        lod_box.label(text="LOD Generation & Helpers", icon='MOD_DECIM')
+        sub = lod_box.column(align=True)
+        sub.scale_y = 0.8
+        sub.label(text="Use 'Generate FO4 LOD Meshes' in 8. LOD above", icon='INFO')
+        sub.label(text="(supports each selected mesh or merged model + all modes).", icon='BLANK1')
         row = lod_box.row()
         row.enabled = has_mesh
-        row.scale_y = 1.2
-        op = row.operator("fo4.generate_lods", text="LODs for Each Selected Mesh", icon='OUTLINER_OB_MESH')
-        op.merge_selected = False
-        lod_box.label(text="Separate models (each plant, each rock): one LOD set each", icon='DOT')
-        row = lod_box.row()
-        row.enabled = has_mesh
-        row.scale_y = 1.2
-        op = row.operator("fo4.generate_lods", text="One LOD for Selected (Merged Model)", icon='AUTOMERGE_ON')
-        op.merge_selected = True
-        lod_box.label(text="Pieces of ONE model (a cliff and its plants): one LOD set,", icon='DOT')
-        lod_box.label(text="all pieces' textures baked into one texture; pieces stay unchanged")
-        lod_box.label(text="LODs get no wind and no glow", icon='DOT')
+        row.operator("fo4.import_glb_as_lod", text="Import GLB / GLTF as LOD", icon='IMPORT')
 
         # ── Collision Mesh ───────────────────────────────────────────────
         layout.separator()
@@ -3556,24 +3545,14 @@ class FO4_PT_BatchProcessingPanel(_FO4SubPanel):
         row.enabled = len(selected_meshes) > 0
         row.operator("fo4.batch_convert_textures", text="Batch Convert Textures", icon='TEXTURE')
 
-        # Batch LOD & Collision
+        # Batch LOD & Collision (LODs consolidated into Stage 8)
         lod_box = layout.box()
         lod_box.label(text="Batch LOD & Collision", icon='OUTLINER_OB_MESH')
         sub = lod_box.column(align=True)
         sub.scale_y = 0.75
-        sub.label(text="Generates LOD1–LOD4 copies for every selected mesh.", icon='INFO')
-        sub.label(text="Collision uses each object's fo4_collision_type (inferred", icon='INFO')
-        sub.label(text="from name if not set). GRASS / MUSHROOM / NONE are skipped.", icon='INFO')
+        sub.label(text="For LODs, use Stage 8 (LOD → Generate FO4 LOD Meshes).", icon='INFO')
+        sub.label(text="Batch collision uses each object's fo4_collision_type.", icon='BLANK1')
         lod_box.separator()
-        row = lod_box.row()
-        row.enabled = len(selected_meshes) > 0
-        row.scale_y = 1.2
-        # fo4.batch_generate_lod only made decimated copies and downscaled
-        # textures -- no NIFs, no BGSMs -- so a user pressing it got "separate
-        # textures, no meshes or materials" (2026-11-09). fo4.generate_lods is
-        # the full pipeline and already processes every selected mesh.
-        _op = row.operator("fo4.generate_lods", text="LODs for Each Selected Mesh", icon='OUTLINER_OB_MESH')
-        _op.merge_selected = False
         row = lod_box.row()
         row.enabled = len(selected_meshes) > 0
         row.scale_y = 1.2
@@ -5539,12 +5518,7 @@ class FO4_PT_BatchToolsPanel(_FO4SubPanel):
         go_op.output_dir     = scene.fo4_batch_output
         go_op.apply_fo4_prep = scene.fo4_batch_fo4_prep
         lod = layout.box(); lod.label(text="Batch LOD Generate + Export", icon='MOD_DECIM')
-        # Same full pipeline as Setup > FO4: LOD + Collision Pipeline (see the
-        # Batch Processing panel's note): writes the LOD NIFs, BGSMs and textures.
-        _op = lod.operator("fo4.generate_lods", text="LODs for Each Selected Mesh", icon='OUTLINER_OB_MESH')
-        _op.merge_selected = False
-        _op = lod.operator("fo4.generate_lods", text="One LOD for Selected (Merged Model)", icon='AUTOMERGE_ON')
-        _op.merge_selected = True
+        lod.label(text="Use Stage 8 (LOD → Generate FO4 LOD Meshes) for all LOD workflows.", icon='INFO')
         pre = layout.box(); pre.label(text="Workflow Presets", icon='PRESET')
         pre.prop(scene, "fo4_workflow_preset_name", text="Name")
         row = pre.row(align=True)

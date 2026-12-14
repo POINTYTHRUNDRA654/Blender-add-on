@@ -6504,7 +6504,7 @@ class FO4_OT_GenerateLOD(Operator):
     
     def execute(self, context):
         obj = context.active_object
-        
+
         if not obj:
             self.report({'ERROR'}, "No object selected")
             return {'CANCELLED'}
@@ -6513,15 +6513,15 @@ class FO4_OT_GenerateLOD(Operator):
             self.report({'ERROR'}, "advanced_mesh_helpers module not available")
             return {'CANCELLED'}
 
-        # Generate LOD chain
-        success, message, lod_objects = advanced_mesh_helpers.AdvancedMeshHelpers.generate_lod_chain(obj)
-        
+        from . import fo4_lod_generator as _lg
+        per_target, all_lods, results, fail_count = _lg.generate_legacy_lod_batch(
+            context, [obj], apply_lod_textures=True
+        )
+        _obj, success, message, lod_objects = per_target[0]
+
         if success:
             self.report({'INFO'}, message)
-            _notify(
-                f"Generated {len(lod_objects)} LOD levels", 'INFO'
-            )
-            
+            _notify(f"Generated {len(lod_objects)} LOD levels", 'INFO')
             print("\n" + "="*70)
             print("LOD GENERATION RESULTS")
             print("="*70)
@@ -6533,7 +6533,7 @@ class FO4_OT_GenerateLOD(Operator):
         else:
             self.report({'ERROR'}, message)
             return {'CANCELLED'}
-        
+
         return {'FINISHED'}
     
     def invoke(self, context, event):
@@ -6603,20 +6603,18 @@ class FO4_OT_GenerateLODAndCollision(Operator):
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
 
-        results = []
-        all_lod_objects = []  # every (lod_obj, poly_count) across every target
-
-        for obj in targets:
-            # --- LOD chain (real, decimated levels only — LOD1/LOD2) ---
-            # apply_lod_textures=False: textures are downscaled once, below,
-            # across every target's LOD objects together so shared source
-            # textures end up sharing one LOD atlas instead of each target
-            # separately downscaling its own copy.
-            success, message, lod_objects = advanced_mesh_helpers.AdvancedMeshHelpers.generate_lod_chain(
-                obj, apply_lod_textures=False
-            )
+        from . import fo4_lod_generator as _lg
+        per_target, _all_lods, results, _fails = _lg.generate_legacy_lod_batch(
+            context,
+            targets,
+            apply_lod_textures=False,
+            with_collision=True,
+            collision_type=self.collision_type,
+            with_billboard=True,
+            billboard_tex_size=self.billboard_tex_size,
+        )
+        for obj, success, _msg, lod_objects in per_target:
             if success:
-                results.append(f"{obj.name} LOD: {len(lod_objects)} levels created")
                 print("\n" + "="*70)
                 print("LOD GENERATION")
                 print("="*70)
@@ -6624,68 +6622,6 @@ class FO4_OT_GenerateLODAndCollision(Operator):
                 for lod_obj, poly_count in lod_objects:
                     print(f"  {lod_obj.name}: {poly_count} polygons")
                 print("="*70 + "\n")
-                all_lod_objects.extend(lod_objects)
-            else:
-                results.append(f"{obj.name} LOD failed: {message}")
-
-            # --- Collision mesh from the lowest REAL LOD (never the billboard) ---
-            # Using the most-simplified LOD as the collision base produces a
-            # tighter shape than re-decimating the full mesh, and avoids an
-            # extra polygon-reduction pass.
-            obj.fo4_collision_type = self.collision_type
-            if self.collision_type not in ('NONE', 'GRASS', 'MUSHROOM'):
-                try:
-                    # Pick the lowest LOD object that was successfully generated.
-                    lowest_lod = lod_objects[-1][0] if lod_objects else None
-                    if lowest_lod:
-                        collision_obj = mesh_helpers.MeshHelpers.collision_from_lod_mesh(
-                            lowest_lod, obj, collision_type=self.collision_type
-                        )
-                        collision_source = lowest_lod.name
-                    else:
-                        # Fallback: generate directly from source if no LOD was produced.
-                        collision_obj = mesh_helpers.MeshHelpers.add_collision_mesh(
-                            obj, collision_type=self.collision_type
-                        )
-                        collision_source = obj.name
-                    if collision_obj:
-                        note = ""
-                        if collision_obj.get("fo4_collision_sealed_opening"):
-                            note = (
-                                " -- WARNING: an opening in this mesh was "
-                                "sealed shut by the convex hull; use 'Custom "
-                                "Collision (Exact Mesh)' on it separately if "
-                                "that opening needs to stay open"
-                            )
-                        results.append(f"{obj.name} Collision: {collision_obj.name} built from {collision_source}{note}")
-                    else:
-                        results.append(f"{obj.name} Collision: skipped (type has no collision)")
-                except Exception as e:
-                    results.append(f"{obj.name} Collision failed: {str(e)}")
-            else:
-                results.append(f"{obj.name} Collision: skipped for type '{self.collision_type}'")
-
-            # --- Baked billboard as the final, farthest LOD level ---
-            try:
-                billboard_name = f"{obj.name}_LOD{len(lod_objects) + 1}"
-                billboard_obj, billboard_msg = fo4_lod_generator.generate_billboard_lod(
-                    obj, billboard_name, tex_size=self.billboard_tex_size
-                )
-                results.append(f"{obj.name} {billboard_msg}")
-            except Exception as e:
-                results.append(f"{obj.name} Billboard failed: {str(e)}")
-
-        # --- Downscale/share LOD textures across every target's LOD objects ---
-        # One shared pass over the combined list, not one pass per target —
-        # see this operator's own docstring for why.
-        if all_lod_objects:
-            try:
-                _ok, tex_msg = fo4_lod_generator.create_lod_textures(
-                    [o for o, _ in all_lod_objects], scale_factor=0.25
-                )
-                results.append(tex_msg)
-            except Exception as e:
-                results.append(f"Texture downscale failed: {str(e)}")
 
         summary = " | ".join(results)
         self.report({'INFO'}, summary)
@@ -6834,24 +6770,19 @@ class FO4_OT_BatchGenerateLOD(Operator):
             self.report({'ERROR'}, "No mesh objects selected")
             return {'CANCELLED'}
 
+        from . import fo4_lod_generator as _lg
+        per_target, _all_lods, _results, fail_count = _lg.generate_legacy_lod_batch(
+            context, selected_meshes, apply_lod_textures=True
+        )
         success_count = 0
-        fail_count = 0
-
-        for obj in selected_meshes:
-            context.view_layer.objects.active = obj
-            try:
-                ok, msg, lod_objects = advanced_mesh_helpers.AdvancedMeshHelpers.generate_lod_chain(obj)
-                if ok:
-                    success_count += 1
-                    print(f"[LOD] {obj.name}: {len(lod_objects)} levels")
-                    for lod_obj, poly_count in lod_objects:
-                        print(f"  {lod_obj.name}: {poly_count} polygons")
-                else:
-                    fail_count += 1
-                    self.report({'WARNING'}, f"{obj.name}: {msg}")
-            except Exception as e:
-                fail_count += 1
-                self.report({'WARNING'}, f"{obj.name}: {str(e)}")
+        for obj, ok, msg, lod_objects in per_target:
+            if ok:
+                success_count += 1
+                print(f"[LOD] {obj.name}: {len(lod_objects)} levels")
+                for lod_obj, poly_count in lod_objects:
+                    print(f"  {lod_obj.name}: {poly_count} polygons")
+            else:
+                self.report({'WARNING'}, f"{obj.name}: {msg}")
 
         msg = f"LOD generated for {success_count} mesh(es)"
         if fail_count:
@@ -12583,27 +12514,27 @@ class FO4_OT_CreateVegetationLODChain(Operator):
             return {'CANCELLED'}
 
         original_count = len(obj.data.polygons)
-        original_name = obj.name.removesuffix("_LOD0")
+        levels = [
+            ("LOD1", self.lod1_ratio),
+            ("LOD2", self.lod2_ratio),
+            ("LOD3", self.lod3_ratio),
+        ]
 
         try:
-            if self.rename_source:
-                obj.name = f"{original_name}_LOD0"
-
-            levels = [
-                ("LOD1", self.lod1_ratio),
-                ("LOD2", self.lod2_ratio),
-                ("LOD3", self.lod3_ratio),
-            ]
-            make_fn = self._make_lod_remesh if self.lod_mode == 'REMESH' else self._make_lod
+            from . import fo4_lod_generator as _lg
+            created = _lg.generate_simple_or_remesh_lods(
+                context,
+                obj,
+                levels,
+                mode=self.lod_mode,
+                preserve_uv_islands=self.preserve_uv_islands,
+                rename_source=self.rename_source,
+                clear_last_materials=False,
+                collection=None,
+            )
             lines = [f"LOD0: {original_count:,} tris (source)"]
-            for suffix, ratio in levels:
-                lod_obj = make_fn(context, obj, suffix, ratio)
-                count = len(lod_obj.data.polygons)
+            for _lod_obj, suffix, ratio, count in created:
                 lines.append(f"{suffix}: {count:,} tris ({ratio*100:.0f}%)")
-
-            # Restore selection to the source object
-            context.view_layer.objects.active = obj
-            obj.select_set(True)
 
             summary = "  |  ".join(lines)
             self.report({'INFO'}, summary)

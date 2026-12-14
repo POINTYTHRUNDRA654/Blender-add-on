@@ -2108,6 +2108,169 @@ _SKINNED_CLASSES = frozenset({'CHARACTER', 'CREATURE', 'SKINNED', 'ARMOR'})
 _NO_COLLISION_MESH_TYPES = frozenset({'GRASS', 'MUSHROOM', 'NONE'})
 
 
+# ── Unified Stage-8 LOD Helpers (shared by aliases & front door) ────────────────
+
+def generate_simple_or_remesh_lods(
+    context,
+    source_obj,
+    levels,
+    *,
+    mode: str = "DECIMATE",
+    preserve_uv_islands: bool = True,
+    rename_source: bool = True,
+    clear_last_materials: bool = False,
+    collection=None,
+) -> list:
+    """Create _LOD* copies via UV/seam-preserving Decimate or QuadriFlow Remesh.
+
+    Shared backend for FO4_OT_CreateVegetationLODChain, FO4_OT_GenerateLODsSimple,
+    and FO4_OT_GenerateLODs (when using REMESH or simple/collision-candidate options).
+    Returns list of (lod_obj, suffix, ratio, poly_count).
+    """
+    from . import mesh_helpers as _mh_lod
+
+    base_name = source_obj.name.removesuffix("_LOD0")
+    if rename_source:
+        source_obj.name = f"{base_name}_LOD0"
+
+    def _dup(suffix):
+        if collection is None:
+            bpy.ops.object.select_all(action="DESELECT")
+            source_obj.select_set(True)
+            context.view_layer.objects.active = source_obj
+            bpy.ops.object.duplicate()
+            lod_obj = context.active_object
+            if lod_obj.data.users > 1:
+                lod_obj.data = lod_obj.data.copy()
+        else:
+            lod_obj = source_obj.copy()
+            lod_obj.data = source_obj.data.copy()
+            collection.objects.link(lod_obj)
+        lod_obj.name = f"{base_name}_{suffix}"
+        if lod_obj.data.shape_keys:
+            try:
+                context.view_layer.objects.active = lod_obj
+                bpy.ops.object.shape_key_remove(all=True)
+            except Exception:
+                pass
+        return lod_obj
+
+    created = []
+    orig_polys = len(source_obj.data.polygons)
+    for idx, (suffix, ratio) in enumerate(levels):
+        lod_obj = _dup(suffix)
+        context.view_layer.objects.active = lod_obj
+        lod_obj.select_set(True)
+        if mode == "REMESH":
+            target_faces = max(50, int(orig_polys * ratio))
+            _mh_lod.MeshHelpers.quadriflow_retopo(
+                lod_obj, target_faces, preserve_boundary=True, use_curvature=True
+            )
+            try:
+                bpy.ops.object.mode_set(mode="EDIT")
+                bpy.ops.mesh.select_all(action="SELECT")
+                bpy.ops.uv.smart_project(angle_limit=66.0, island_margin=0.02)
+                bpy.ops.object.mode_set(mode="OBJECT")
+            except Exception:
+                try:
+                    bpy.ops.object.mode_set(mode="OBJECT")
+                except Exception:
+                    pass
+        else:
+            mod = lod_obj.modifiers.new("Decimate", "DECIMATE")
+            mod.ratio = ratio
+            if preserve_uv_islands:
+                mod.delimit = {"UV", "SEAM"}
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+        lod_obj.select_set(False)
+        if clear_last_materials and idx == len(levels) - 1:
+            lod_obj.data.materials.clear()
+        created.append((lod_obj, suffix, ratio, len(lod_obj.data.polygons)))
+
+    context.view_layer.objects.active = source_obj
+    source_obj.select_set(True)
+    return created
+
+
+def generate_legacy_lod_batch(
+    context,
+    targets,
+    *,
+    apply_lod_textures: bool = True,
+    with_collision: bool = False,
+    collision_type: str = "DEFAULT",
+    with_billboard: bool = False,
+    billboard_tex_size: int = 512,
+) -> tuple:
+    """Shared scene-LOD chain (+ optional collision & billboard) helper.
+
+    Used by fo4.generate_lod, fo4.batch_generate_lod, and
+    fo4.generate_lod_and_collision so all three share one implementation while
+    preserving exact object naming, counts, and return summaries.
+    """
+    from . import advanced_mesh_helpers as _amh
+    from . import mesh_helpers as _mh_lod
+
+    results = []
+    all_lod_objects = []
+    per_target = []
+    fail_count = 0
+
+    for obj in targets:
+        context.view_layer.objects.active = obj
+        success, message, lod_objects = _amh.AdvancedMeshHelpers.generate_lod_chain(
+            obj, apply_lod_textures=apply_lod_textures
+        )
+        per_target.append((obj, success, message, lod_objects))
+        if success:
+            all_lod_objects.extend(lod_objects)
+            if with_collision or with_billboard:
+                results.append(f"{obj.name} LOD: {len(lod_objects)} levels created")
+            else:
+                results.append(message)
+        else:
+            fail_count += 1
+            results.append(f"{obj.name}: {message}" if len(targets) > 1 else message)
+
+        if with_collision:
+            obj.fo4_collision_type = collision_type
+            if collision_type not in ("NONE", "GRASS", "MUSHROOM"):
+                lowest_lod = lod_objects[-1][0] if lod_objects else None
+                if lowest_lod:
+                    coll_obj = _mh_lod.MeshHelpers.collision_from_lod_mesh(
+                        lowest_lod, obj, collision_type=collision_type
+                    )
+                    coll_src = lowest_lod.name
+                else:
+                    coll_obj = _mh_lod.MeshHelpers.add_collision_mesh(
+                        obj, collision_type=collision_type
+                    )
+                    coll_src = obj.name
+                if coll_obj:
+                    note = (
+                        " -- WARNING: an opening in this mesh was sealed shut by the convex hull; "
+                        "use 'Custom Collision (Exact Mesh)' on it separately if that opening needs to stay open"
+                        if coll_obj.get("fo4_collision_sealed_opening")
+                        else ""
+                    )
+                    results.append(f"{obj.name} Collision: {coll_obj.name} built from {coll_src}{note}")
+                else:
+                    results.append(f"{obj.name} Collision: skipped (type has no collision)")
+            else:
+                results.append(f"{obj.name} Collision: skipped for type '{collision_type}'")
+
+        if with_billboard:
+            bb_name = f"{obj.name}_LOD{len(lod_objects) + 1}"
+            _bb_obj, bb_msg = generate_billboard_lod(obj, bb_name, tex_size=billboard_tex_size)
+            results.append(f"{obj.name} {bb_msg}")
+
+    if not apply_lod_textures and all_lod_objects:
+        _ok, tex_msg = create_lod_textures([o for o, _ in all_lod_objects], scale_factor=0.25)
+        results.append(tex_msg)
+
+    return per_target, all_lod_objects, results, fail_count
+
+
 class FO4_OT_GenerateLODs(Operator):
     """
     Auto-generate FO4 LOD meshes from the active object.
@@ -2190,8 +2353,36 @@ class FO4_OT_GenerateLODs(Operator):
              "Remove triangles from the mesh itself and reuse its UVs with a "
              "downscaled texture. Fine for simple, solid hard-surface props; "
              "breaks thin or separate pieces into loose shards"),
+            ('REMESH', "QuadriFlow Remesh + Smart UV",
+             "Rebuild solid organic topology with QuadriFlow (Voxel fallback) "
+             "and Smart UV reproject per LOD level"),
         ],
         default='SHELL',
+    )
+    advanced_options: BoolProperty(
+        name="Advanced Options",
+        description="Show detailed ratio, simplification, billboard, and collision overrides",
+        default=False,
+    )
+    preserve_uv_islands: BoolProperty(
+        name="Preserve UV Islands (Decimate)",
+        description="Lock UV/seam edges when simplifying with Decimate",
+        default=False,
+    )
+    rename_source: BoolProperty(
+        name="Rename Source to _LOD0",
+        description="Append _LOD0 suffix to the original mesh name",
+        default=False,
+    )
+    clear_last_lod_materials: BoolProperty(
+        name="Clear Lowest LOD Materials",
+        description="Clear material slots on the farthest LOD so it can serve as a collision candidate",
+        default=False,
+    )
+    collision_type_override: StringProperty(
+        name="Collision Type Override",
+        description="Leave as AUTO to use the object's fo4_collision_type, or enter NONE/DEFAULT/GRASS/TREE/etc.",
+        default="AUTO",
     )
     generate_billboard: BoolProperty(
         name="Billboard (Farthest)",
@@ -2457,98 +2648,107 @@ class FO4_OT_GenerateLODs(Operator):
         layout.separator()
 
         layout.prop(self, "lod_textures")
-        if self.lod_textures == 'ORIGINAL':
-            layout.prop(self, "lod_tex_size")
-            layout.label(text="Keeps each part's own UVs and textures (shape: Decimate)", icon='INFO')
-            layout.prop(self, "tree_shape_lods")
-            layout.prop(self, "far_tree_billboards")
-            layout.prop(self, "far_billboards")
-        elif self.lod_textures == 'TREE':
-            layout.label(text="_LOD_0/_LOD_1: trunk + leaf cards on the tree's own textures, shrunk",
-                         icon='INFO')
-            layout.label(text="_LOD_2: crossed billboard picture of the whole tree")
-            layout.prop(self, "lod_tex_size")
-        else:
-            layout.prop(self, "lod_method")
-            layout.prop(self, "bake_uvready")
-
-        # ── LOD ratios ────────────────────────────────────────────────────────
-        row = layout.row()
-        row.prop(self, "generate_lod1")
-        row.prop(self, "lod1_ratio", text="Ratio")
-        row = layout.row()
-        row.prop(self, "generate_lod2")
-        row.prop(self, "lod2_ratio", text="Ratio")
-        row = layout.row()
-        row.prop(self, "generate_lod3")
-        row.prop(self, "lod3_ratio", text="Ratio")
         row = layout.row()
         row.enabled = src not in _SKINNED_CLASSES
         row.prop(self, "generate_billboard")
-        row.prop(self, "billboard_tex_size", text="")
-        if src in _SKINNED_CLASSES and self.generate_billboard:
-            layout.label(
-                text=f"{src}: billboard skipped — armature-skinned meshes don't get one.",
-                icon='INFO',
-            )
-        layout.separator()
-
-        # ── Collision ─────────────────────────────────────────────────────────
-        # Show collision UI for all mesh types.
-        # For vegetation, show an info note explaining ground-cover vs trees.
-        box = layout.box()
-        if src in _VEGETATION_CLASSES:
-            box.label(
-                text=f"{src}: trees/large shrubs need collision; ground-cover (GRASS) does not.",
-                icon='INFO',
-            )
-        box.prop(self, "collision_from_lod3")
-        if self.collision_from_lod3:
-            box.prop(self, "collision_method")
-            if self.collision_method == 'EXACT_MESH':
-                box.label(
-                    text="Exact-mesh collision — follows the true shape, no hull.",
-                    icon='CHECKMARK',
-                )
-            elif src in _VEGETATION_CLASSES:
-                box.label(
-                    text="UCX_ hull will be built — disable if this is thin ground-cover.",
-                    icon='CHECKMARK',
-                )
-            else:
-                box.label(
-                    text="UCX_ collision built from LOD3 — no extra decimation step.",
-                    icon='CHECKMARK',
-                )
-
-        layout.separator()
-
-        # ── Texture / material note ───────────────────────────────────────────
-        if obj and obj.type == 'MESH' and obj.material_slots:
-            mat = obj.material_slots[0].material if obj.material_slots else None
-            if mat:
-                box = layout.box()
-                box.label(text=f"Material: {mat.name}", icon='MATERIAL')
-                box.label(text="LOD NIFs get their own downscaled, shared LOD texture(s).")
-
-        # ── Simplifier (2026-11-23) ───────────────────────────────────────────
-        try:
-            from . import tool_installers as _ti_ml
-            _ml_ok = _ti_ml.pymeshlab_available()
-        except Exception:
-            _ml_ok = False
-        box = layout.box()
-        if _ml_ok:
-            box.label(text="Simplifier: MeshLab (keeps shapes at low triangle counts)", icon='CHECKMARK')
-        else:
-            box.label(text="Simplifier: Blender's. Recommended: MeshLab keeps far more shape", icon='INFO')
-            box.operator("fo4.install_meshlab_simplifier", icon='IMPORT')
-
-        # ── Export options ────────────────────────────────────────────────────
+        layout.prop(self, "collision_from_lod3")
         layout.prop(self, "export_nifs")
         if self.export_nifs and src not in _SKINNED_CLASSES:
             layout.prop(self, "mod_folder")
             layout.prop(self, "mesh_subpath")
+
+        layout.separator()
+        adv_box = layout.box()
+        adv_box.prop(
+            self,
+            "advanced_options",
+            icon='TRIA_DOWN' if self.advanced_options else 'TRIA_RIGHT',
+            toggle=True,
+        )
+        if self.advanced_options:
+            if self.lod_textures == 'ORIGINAL':
+                adv_box.prop(self, "lod_tex_size")
+                adv_box.label(text="Keeps each part's own UVs and textures (shape: Decimate)", icon='INFO')
+                adv_box.prop(self, "tree_shape_lods")
+                adv_box.prop(self, "far_tree_billboards")
+                adv_box.prop(self, "far_billboards")
+            elif self.lod_textures == 'TREE':
+                adv_box.label(text="_LOD_0/_LOD_1: trunk + leaf cards on the tree's own textures, shrunk",
+                              icon='INFO')
+                adv_box.label(text="_LOD_2: crossed billboard picture of the whole tree")
+                adv_box.prop(self, "lod_tex_size")
+            else:
+                adv_box.prop(self, "lod_method")
+                adv_box.prop(self, "bake_uvready")
+
+            adv_box.prop(self, "preserve_uv_islands")
+            adv_box.prop(self, "rename_source")
+            adv_box.prop(self, "clear_last_lod_materials")
+
+            # ── LOD ratios ────────────────────────────────────────────────────
+            row = adv_box.row()
+            row.prop(self, "generate_lod1")
+            row.prop(self, "lod1_ratio", text="Ratio")
+            row = adv_box.row()
+            row.prop(self, "generate_lod2")
+            row.prop(self, "lod2_ratio", text="Ratio")
+            row = adv_box.row()
+            row.prop(self, "generate_lod3")
+            row.prop(self, "lod3_ratio", text="Ratio")
+            if self.generate_billboard:
+                adv_box.prop(self, "billboard_tex_size")
+            if src in _SKINNED_CLASSES and self.generate_billboard:
+                adv_box.label(
+                    text=f"{src}: billboard skipped — armature-skinned meshes don't get one.",
+                    icon='INFO',
+                )
+
+            # ── Collision details ─────────────────────────────────────────────
+            cbox = adv_box.box()
+            if src in _VEGETATION_CLASSES:
+                cbox.label(
+                    text=f"{src}: trees/large shrubs need collision; ground-cover (GRASS) does not.",
+                    icon='INFO',
+                )
+            if self.collision_from_lod3:
+                cbox.prop(self, "collision_method")
+                cbox.prop(self, "collision_type_override")
+                if self.collision_method == 'EXACT_MESH':
+                    cbox.label(
+                        text="Exact-mesh collision — follows the true shape, no hull.",
+                        icon='CHECKMARK',
+                    )
+                elif src in _VEGETATION_CLASSES:
+                    cbox.label(
+                        text="UCX_ hull will be built — disable if this is thin ground-cover.",
+                        icon='CHECKMARK',
+                    )
+                else:
+                    cbox.label(
+                        text="UCX_ collision built from LOD3 — no extra decimation step.",
+                        icon='CHECKMARK',
+                    )
+
+            # ── Texture / material note ───────────────────────────────────────
+            if obj and obj.type == 'MESH' and obj.material_slots:
+                mat = obj.material_slots[0].material if obj.material_slots else None
+                if mat:
+                    mbox = adv_box.box()
+                    mbox.label(text=f"Material: {mat.name}", icon='MATERIAL')
+                    mbox.label(text="LOD NIFs get their own downscaled, shared LOD texture(s).")
+
+            # ── Simplifier (2026-11-23) ───────────────────────────────────────
+            try:
+                from . import tool_installers as _ti_ml
+                _ml_ok = _ti_ml.pymeshlab_available()
+            except Exception:
+                _ml_ok = False
+            sbox = adv_box.box()
+            if _ml_ok:
+                sbox.label(text="Simplifier: MeshLab (keeps shapes at low triangle counts)", icon='CHECKMARK')
+            else:
+                sbox.label(text="Simplifier: Blender's. Recommended: MeshLab keeps far more shape", icon='INFO')
+                sbox.operator("fo4.install_meshlab_simplifier", icon='IMPORT')
 
     def execute(self, context):
         # Process every selected mesh object, not just the active one — a
@@ -2722,7 +2922,30 @@ class FO4_OT_GenerateLODs(Operator):
             # UVs, so the geometry is a Decimate (a remeshed shell has new UVs).
             _original_mode = (self.lod_textures == 'ORIGINAL' and not is_skinned)
             n_src_tris = sum(len(p.loop_indices) - 2 for p in obj.data.polygons)
-            for lod_key, ratio in lods_to_gen:
+            if self.rename_source:
+                obj.name = f"{base_name}_LOD0"
+
+            _use_remesh = (not _original_mode and self.lod_method == 'REMESH' and not is_skinned)
+            if _use_remesh:
+                remesh_items = generate_simple_or_remesh_lods(
+                    context,
+                    obj,
+                    lods_to_gen,
+                    mode="REMESH",
+                    preserve_uv_islands=self.preserve_uv_islands,
+                    rename_source=False,
+                    clear_last_materials=self.clear_last_lod_materials,
+                    collection=lod_col,
+                )
+                for _lo, _lk, _lr, _lpoly in remesh_items:
+                    _lo["fo4_lod_level"] = _lk
+                    _lo["fo4_lod_source"] = obj.name
+                    _lo["fo4_object_type"] = src_class
+                    _lo["fo4_lod_bake"] = True
+                    lod_objects.append(_lo)
+                    steps.append(f"{_lo.name}: QuadriFlow remesh -> {_lpoly} polys")
+
+            for lod_key, ratio in ([] if _use_remesh else lods_to_gen):
                 lod_name = f"{base_name}_{lod_key}"
                 # Remove existing LOD with same name
                 existing = bpy.data.objects.get(lod_name)
@@ -2873,6 +3096,9 @@ class FO4_OT_GenerateLODs(Operator):
             # assignment -- obj.get() only sees custom ID properties and always
             # silently returned "DEFAULT" here, so GRASS/MUSHROOM objects never
             # actually got their collision skipped as intended.
+            coll_override = (self.collision_type_override or "").strip().upper()
+            if coll_override and coll_override != "AUTO":
+                obj.fo4_collision_type = coll_override
             coll_type = getattr(obj, "fo4_collision_type", "DEFAULT")
             is_ground_cover = coll_type in _NO_COLLISION_MESH_TYPES
 
@@ -3051,6 +3277,9 @@ class FO4_OT_GenerateLODs(Operator):
                     elif lod_obj.active_material is not None:
                         lod_obj.active_material["BSLSP_Shader_Name"] = bgsm_rel
                         lod_obj.active_material.name = base
+
+            if self.clear_last_lod_materials and lod_objects:
+                lod_objects[-1].data.materials.clear()
 
             # ── Export NIFs ───────────────────────────────────────────────────────
             # Skinned meshes are excluded: the Decimate modifier strips the skin

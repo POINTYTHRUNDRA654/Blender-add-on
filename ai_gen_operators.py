@@ -4084,47 +4084,20 @@ class FO4_OT_GenerateLODsSimple(bpy.types.Operator):
             self.report({'ERROR'}, "Select a mesh object first")
             return {'CANCELLED'}
 
-        base = obj.name.removesuffix("_LOD0")
-        col  = context.collection
-
-        def make_lod(source, suffix):
-            dup = source.copy()
-            dup.data = source.data.copy()
-            col.objects.link(dup)
-            dup.name = f"{base}_{suffix}"
-            return dup
-
-        lod0 = obj; lod0.name = f"{base}_LOD0"
-        lod1 = make_lod(obj, "LOD1")
-        lod2 = make_lod(obj, "LOD2")
-        lod3 = make_lod(obj, "LOD3")
-
-        def apply_decimate(target, ratio):
-            context.view_layer.objects.active = target
-            target.select_set(True)
-            # Remove shape keys first — they block modifier_apply
-            if target.data.shape_keys:
-                try:
-                    bpy.ops.object.shape_key_remove(all=True)
-                except Exception:
-                    pass
-            mod = target.modifiers.new("Decimate", 'DECIMATE')
-            mod.ratio = ratio
-            # Collapse within UV islands only — preserves leaf panels / UV seams
-            mod.delimit = {'UV', 'SEAM'}
-            bpy.ops.object.modifier_apply(modifier=mod.name)
-            target.select_set(False)
-
-        apply_decimate(lod1, self.lod1_ratio)
-        apply_decimate(lod2, self.lod2_ratio)
-        apply_decimate(lod3, self.lod3_ratio)
-
-        # LOD3 = collision candidate — clear materials
-        lod3.data.materials.clear()
-
-        context.view_layer.objects.active = lod0
-        self.report({'INFO'}, f"LODs created: {lod0.name} / {lod1.name} / {lod2.name} / {lod3.name}")
-        print(f"[FO4 LOD] {lod0.name}, {lod1.name}, {lod2.name}, {lod3.name}")
+        from . import fo4_lod_generator as _lg
+        created = _lg.generate_simple_or_remesh_lods(
+            context,
+            obj,
+            [("LOD1", self.lod1_ratio), ("LOD2", self.lod2_ratio), ("LOD3", self.lod3_ratio)],
+            mode="DECIMATE",
+            preserve_uv_islands=True,
+            rename_source=True,
+            clear_last_materials=True,
+            collection=context.collection,
+        )
+        names = [obj.name] + [lo.name for lo, _s, _r, _c in created]
+        self.report({'INFO'}, f"LODs created: {' / '.join(names)}")
+        print(f"[FO4 LOD] {', '.join(names)}")
         return {'FINISHED'}
 
 
