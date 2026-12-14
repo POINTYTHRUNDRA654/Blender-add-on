@@ -335,7 +335,7 @@ def _save_image(img, obj):
     if not folder:
         img.pack()
         return "packed into the .blend (save the .blend to get a file)"
-    path = os.path.join(folder, f"{img.name}.png")
+    path = os.path.join(folder, f"{_pu_safe(img.name)}.png")
     img.filepath_raw = path
     img.file_format = 'PNG'
     img.save()
@@ -1390,3 +1390,10 @@ def unregister():
             delattr(bpy.types.Scene, p)
         except Exception:
             pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default

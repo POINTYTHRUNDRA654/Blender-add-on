@@ -124,6 +124,9 @@ class NavmeshHelpers:
                 f"{len(fan_edges)} edge(s) shared by 3+ triangles. A navmesh triangle "
                 "links to only one neighbour per edge; separate or delete the extra triangles."
             )
+        # Border edges (one triangle) are normal on a floor: counted for the 'boundary_edges' stat only, no warning.
+        # (Case 2026-12-14: the 7e183f9 rewrite removed this list but the stats below still used it -> NameError.)
+        boundary_edges = [e for e in bm.edges if len(e.link_faces) == 1]
         wire_edges = [e for e in bm.edges if not e.link_faces]
         if wire_edges:
             warnings.append(

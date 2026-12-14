@@ -135,3 +135,16 @@ def system_drive_root() -> str:
     if sys.platform == "win32":
         return os.environ.get("SYSTEMDRIVE", "C:").rstrip("\\/") + "/"
     return "/"
+
+
+def safe_file_stem(name, default="Asset"):
+    """A file-name-safe version of a Blender object/image name (case 2026-12-14).
+
+    NIF shape names contain ':' (e.g. 'gsfungusvines01:3'). On Windows ':' is not allowed in a file name: image
+    saves fail ('Could not write image') and a NIF/FBX export 'succeeds' into a hidden NTFS alternate data stream, so
+    the expected file never appears. Replaces < > : " / \\ | ? * and control characters with '_', trims trailing dots
+    and spaces (also not allowed on Windows) and caps the length at 120 characters. Everything else is kept."""
+    s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+    s = s.strip().rstrip(". ")[:120]
+    return s or default
+

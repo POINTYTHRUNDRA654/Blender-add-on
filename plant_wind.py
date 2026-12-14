@@ -21,7 +21,7 @@ def classify_wind(obj, plant_type, axis, invert, reference_nif):
             or any(m.type == 'ARMATURE' and m.object and "Wind" not in m.object.data.bones
                    for m in obj.modifiers)):
         return None
-    return inspect_mesh(obj, details=False)
+    return inspect_mesh(obj, details=False, source="wind")
 
 
 def geometry_weights(result, coordinates, base_anchor):

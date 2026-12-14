@@ -161,7 +161,7 @@ def batch_export_objects(objects: list, output_dir: str,
         group_objs = groups[key]
         label = key if not key.startswith("__singleton_") else group_objs[0].name
         progress_step(f"Exporting {label} ({len(group_objs)} shape(s))")
-        safe = label.replace(" ", "_").replace(".", "_")
+        safe = _pu_safe(label.replace(" ", "_").replace(".", "_"))
         nif_path = os.path.join(output_dir, safe + ".nif")
 
         # Isolate this group BEFORE any edit-mode prep step -- fo4_post_process
@@ -398,3 +398,10 @@ def unregister():
     for cls in reversed(_CLASSES):
         try: bpy.utils.unregister_class(cls)
         except Exception: pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default

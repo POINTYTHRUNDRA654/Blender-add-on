@@ -1367,8 +1367,14 @@ class FO4_OT_CleanImportedArmature(Operator):
         # Also find armature modifiers
         arm_mods = [m for m in obj.modifiers if m.type == 'ARMATURE']
 
-        # Clear parent keeping transforms
-        if obj.parent:
+        # 2026-12-14 (every-button test): with no armature this used to clear ANY parent (e.g. a NIF's ROOT empty)
+        # and still report "Malformed armature removed". Now it only acts on an armature and says so otherwise.
+        if not bad_armatures and not arm_mods:
+            self.report({'INFO'}, f"'{obj.name}' has no armature parent or Armature modifier - nothing to remove.")
+            return {'CANCELLED'}
+
+        # Clear the ARMATURE parent keeping transforms (other parents are left alone)
+        if bad_armatures:
             bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
 
         # Remove armature modifiers
@@ -3227,6 +3233,13 @@ class FO4_OT_InspectMesh(Operator):
         g = r.geometry
         layout = self.layout
         layout.label(text=f"{g.body_type.value}  •  {g.confidence:.0%} evidence score", icon='MESH_DATA')
+        try:
+            from .case_ledger import is_flagged
+            if is_flagged(g.body_type.value, g.confidence):
+                layout.label(text="New kind of mesh - not covered by a dedicated case yet (logged; Save Case Report "
+                                  "in 2. Inspect & Check)", icon='QUESTION')
+        except Exception:
+            pass
         box = layout.box()
         box.label(text=f"{r.triangles:,} triangles  •  {r.vertices:,} vertices  •  {len(g.patches):,} patches")
         if r.exceeds_shape_budget:
@@ -3390,7 +3403,8 @@ class FO4_OT_ScanWindReadiness(Operator):
             "mesh.  Armature conflicts and uniform Wind groups are only "
             "reported, never auto-deleted."
         ),
-        default=True,
+        # 2026-12-14 (every-button test): a SCAN applied transforms and moved origins by default. Opt-in now.
+        default=False,
     )
 
     def execute(self, context):
@@ -5022,6 +5036,11 @@ class FO4_OT_ExportMeshWithCollision(Operator):
             obj = context.active_object
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "No mesh object selected")
+            return {'CANCELLED'}
+        # 2026-12-14 (every-button test): check the destination BEFORE building collision, so a missing file name
+        # no longer leaves a new collision object behind in the scene.
+        if not (self.filepath or "").strip():
+            self.report({'ERROR'}, "Export filepath is empty — choose a destination file first")
             return {'CANCELLED'}
 
         # record choice on the source object
@@ -8273,7 +8292,7 @@ class FO4_OT_RebakeTextureToNewUV(Operator):
             out_path = stem + '_rebaked.png'
         else:
             tmp_dir = tempfile.gettempdir()
-            out_path = os.path.join(tmp_dir, (src_image.name or "rebaked") + '_rebaked.png')
+            out_path = os.path.join(tmp_dir, _pu_safe(src_image.name or "rebaked") + '_rebaked.png')
 
         bake_img_name = (src_image.name or "texture") + "_rebaked"
         bake_img = bpy.data.images.new(bake_img_name, width=res, height=res, alpha=True)
@@ -12166,7 +12185,7 @@ class FO4_OT_RetopologizeAndBake(Operator):
                     image.pack()
                     status_parts.append(f"{label} baked (packed, unsaved .blend)")
                     continue
-                png_path = _os.path.join(save_dir, f"{image.name}.png")
+                png_path = _os.path.join(save_dir, f"{_pu_safe(image.name)}.png")
                 image.filepath_raw = png_path
                 image.file_format = 'PNG'
                 image.save()
@@ -12847,7 +12866,7 @@ class FO4_OT_BakeVegetationAO(Operator):
                 blend_path = bpy.data.filepath
                 if blend_path:
                     save_dir = os.path.dirname(blend_path)
-                    ao_save_path = os.path.join(save_dir, f"{image_name}.png")
+                    ao_save_path = os.path.join(save_dir, f"{_pu_safe(image_name)}.png")
                     image.filepath_raw = ao_save_path
                     image.file_format = 'PNG'
                     image.save()
@@ -12864,7 +12883,7 @@ class FO4_OT_BakeVegetationAO(Operator):
                     blend_path = bpy.data.filepath
                     if blend_path:
                         save_dir = _os2.path.dirname(blend_path)
-                        diff_save_path = _os2.path.join(save_dir, f"{new_diff_img.name}.png")
+                        diff_save_path = _os2.path.join(save_dir, f"{_pu_safe(new_diff_img.name)}.png")
                         new_diff_img.filepath_raw = diff_save_path
                         new_diff_img.file_format = 'PNG'
                         new_diff_img.save()
@@ -17065,8 +17084,11 @@ class FO4_OT_ValidateNavMesh(Operator):
 
     tag_on_pass: BoolProperty(
         name="Tag as NavMesh on Pass",
-        description="Mark the object as a navmesh in the viewport when validation passes",
-        default=True,
+        description="Mark the object as a navmesh in the viewport when validation passes "
+                    "(renames it NavMesh_..., wireframe, green)",
+        # 2026-12-14 (every-button test): was True, so validating ANY mesh (a plant) renamed it NavMesh_... and made it
+        # wireframe. A check must not edit; tagging is now opt-in.
+        default=False,
     )
 
     def execute(self, context):
@@ -19243,3 +19265,10 @@ def unregister():
                 delattr(bpy.types.WindowManager, prop)
             except Exception:
                 pass
+
+try:  # file-name-safe names (2026-12-14: ':' from NIF shape names broke saves/exports on Windows)
+    from .path_utils import safe_file_stem as _pu_safe
+except Exception:  # pragma: no cover
+    def _pu_safe(name, default="Asset"):
+        s = "".join("_" if (c in '<>:"/\\|?*' or ord(c) < 32) else c for c in str(name or ""))
+        return s.strip().rstrip(". ")[:120] or default

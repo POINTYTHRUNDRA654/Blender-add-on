@@ -1806,6 +1806,57 @@ def _resource_rel(path: str, folder: str) -> str:
     return os.path.join(*parts[idx:]) if idx is not None else ""
 
 
+def bind_assigned_bgsm(mat, *, replace_shader_name=False):
+    """Give a BGSM assigned in Blender its PyNifly material link."""
+    source = mat.get("fo4_bgsm_path")
+    if not source or (mat.get("BSLSP_Shader_Name") and not replace_shader_name):
+        return
+    shader_name = _resource_rel(source, "materials")
+    if not shader_name or not shader_name.lower().endswith(".bgsm"):
+        return
+    bgsm = Path(source)
+    try:
+        data = read_bgsm(bgsm.read_bytes())
+    except (OSError, ValueError, IndexError, struct.error):
+        return
+    root = next(parent.parent for parent in bgsm.parents if parent.name.lower() == "materials")
+    mat["BSLSP_Shader_Name"] = shader_name.replace("/", "\\")
+    # Recover aliases from the add-on's generated cache. User-assigned
+    # textures in other folders remain bound to their existing nodes.
+    slots = {"Diffuse": data.diffuse_texture, "Normal": data.normal_texture,
+             "Specular": data.smooth_spec_texture, "Glow": data.glow_texture,
+             "EnvMap": data.env_map_texture}
+    for slot, texture in slots.items():
+        if not texture:
+            continue
+        rel = Path(_bgsm_texture_ref(texture).replace("\\", "/"))
+        if rel.is_absolute() or rel.drive or ".." in rel.parts:
+            continue
+        target = root / "Textures" / rel
+        if not target.is_file():
+            continue
+        for node in mat.node_tree.nodes:
+            if node.type != 'TEX_IMAGE':
+                continue
+            image = node.image
+            if image is None:
+                if node.name != slot and node.get("fo4_tex_slot") != slot:
+                    continue
+            else:
+                if image.packed_file:
+                    continue
+                old_path = Path(bpy.path.abspath(image.filepath))
+                if (old_path.name.lower() != target.name.lower()
+                        or "fo4 add-on textures" not in (part.lower() for part in old_path.parts)):
+                    continue
+            try:
+                replacement = bpy.data.images.load(str(target), check_existing=True)
+            except RuntimeError as exc:
+                print(f"[FO4Export] Could not load BGSM texture {target}: {exc}")
+                continue
+            node.image = replacement
+
+
 def keep_existing_reason(dest_path: str, folder: str, src_path: str = "") -> str:
     """Why an export must NOT write *dest_path*, or '' when it is new.
 
@@ -2396,6 +2447,7 @@ def import_bgsm_for_object(obj, bgsm_path: str) -> tuple[bool, str]:
             # Store the source path so the export path can mirror it
             try:
                 mat["fo4_bgsm_path"] = str(bgsm_path)
+                bind_assigned_bgsm(mat, replace_shader_name=True)
             except Exception:
                 pass
         return True, f"Imported '{mat_name}' from {bgsm_path}{_warn}"

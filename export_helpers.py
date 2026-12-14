@@ -3404,6 +3404,7 @@ def _stage_new_textures(objects, filepath):
     pointing at the user's original files.
     """
     import shutil as _sh
+    from .bgsm_helpers import bind_assigned_bgsm
     restore, notes = [], []
     tex_dir = None
     seen = {}
@@ -3414,6 +3415,7 @@ def _stage_new_textures(objects, filepath):
             mat = slot.material
             if mat is None or not mat.use_nodes or not mat.node_tree:
                 continue
+            bind_assigned_bgsm(mat)
             for n in mat.node_tree.nodes:
                 img = getattr(n, 'image', None) if n.type == 'TEX_IMAGE' else None
                 if img is None or img.packed_file is not None or not img.filepath:

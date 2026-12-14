@@ -97,8 +97,12 @@ def _groups(adjacency):
         yield group
 
 
-def inspect_geometry(points, faces, material_indices, material_flags):
+def inspect_geometry(points, faces, material_indices, material_flags, face_cutout=None):
     """Classify polygon surfaces. Face/vertex IDs refer to the caller's mesh.
+
+    face_cutout (optional, 2026-12-14 case): per face, the share of texture samples under the face whose diffuse
+    alpha is < 0.5 (-1 = unknown). A real leaf card maps onto see-through texture; a thin MODELLED part of an
+    alpha-tested mesh maps onto opaque texture. When known, cards need visible cut-out (see _card_cutout_ok).
 
     Weld positions for connectivity only, so NIF UV and hard-normal seams
     don't look like openings. Thickness is RMS distance from the fitted plane
@@ -175,12 +179,32 @@ def inspect_geometry(points, faces, material_indices, material_flags):
         return (patch.area > extent * extent * 1e-12 and patch.open_edge_fraction >= .045
                 and patch.thickness_ratio <= .16)
 
+    cut = None if face_cutout is None else np.asarray(face_cutout, dtype=float)
+
+    def _card_cutout_ok(patch):
+        # Case 2026-12-14 (GSFungus05, GSBush04 read as cards): only when the texture was sampled. Unknown -> old rule.
+        if cut is None or len(cut) != len(faces):
+            return True
+        if len(patch.faces) < 12:      # v2: a small alpha quad/strip is a card by definition (vanilla corn, 2 faces)
+            return True
+        known = [cut[f] for f in patch.faces if cut[f] >= 0]
+        if len(known) < max(1, len(patch.faces) // 2):
+            return True
+        return float(np.mean(known)) >= .06
+
     def is_card(patch):
         # Folded vanilla cards are commonly built with 2–25 triangles and
         # retain a substantial exposed rim even when one plane fits poorly.
-        folded = (patch.two_sided and len(patch.faces) <= 40
+        # v3 2026-12-14: up to 25 faces, or up to 40 when fairly flat (vanilla Maple canopy sheets: 38 faces, thickness
+        # ~0.18). Rounder 36-39 face pieces (GSFungus05 shells, thickness 0.24-0.50) are modelled body, not cards.
+        folded = (patch.two_sided and (len(patch.faces) <= 25 or (len(patch.faces) <= 40 and patch.thickness_ratio <= .22))
                   and patch.open_edge_fraction >= .105 and patch.thickness_ratio <= .53)
-        return patch.alpha_tested and (is_sheet(patch) or folded)
+        # v2 (Hubflower01 bloom: 8 folded faces, 81% see-through texture): small two-sided pieces that are mostly
+        # cut-out in their texture are foliage cards even when not flat.
+        see_through = (cut is not None and len(cut) == len(faces) and patch.two_sided and len(patch.faces) <= 40
+                       and patch.open_edge_fraction >= .25          # open foliage, not a closed fungus bump
+                       and float(np.mean([max(cut[f], 0) for f in patch.faces])) >= .5)
+        return patch.alpha_tested and ((is_sheet(patch) or folded) and _card_cutout_ok(patch) or see_through)
 
     components = tuple(measure(group) for group in _groups(adjacent))
     cards = [p for p in components if is_card(p)]
@@ -203,18 +227,40 @@ def inspect_geometry(points, faces, material_indices, material_flags):
     body_ids = {f for p in components if not is_sheet(p) and
                 (p.open_edge_fraction < .10 or p.thickness_ratio >= .32)
                 for f in p.faces} - card_ids
+    # Case 2026-12-14 (FungusBrain, WastelandFungusStalk read as MIXED): open curved OPAQUE surfaces (mushroom caps
+    # without a bottom, modelled lobes) are 3D body, not leftovers. Alpha-tested leftovers count only when their
+    # texture under them is known to be opaque.
+    leftover = {f for p in components if not is_sheet(p) for f in p.faces} - card_ids - body_ids
+    def _opaque(f):
+        if not flags[f][0]:
+            return True
+        return cut is not None and len(cut) == len(faces) and 0 <= cut[f] < .02
+    body_ids = body_ids | {f for f in leftover if _opaque(f)}
     total = max(sum(areas), 1e-30)
     card_share = sum(areas[f] for f in card_ids) / total
     thin_share = sum(areas[f] for f in thin_ids) / total
     body_share = sum(areas[f] for f in body_ids) / total
     substantial_body = sum(p.area for p in components if p.open_edge_fraction < .055
                            and p.thickness_ratio > .32 and len(p.faces) >= 32) / total
-    if card_share >= .015 and (body_share >= .09 or substantial_body >= .025) and card_share + body_share >= .80:
+    # Case 2026-12-14 (TreeMapleInstitute01Green read as CARDS_ONLY): a trunk is small in AREA but stands tall, so a
+    # body spanning >= 30% of the height counts as a real body even below 9% of the area.
+    # v2: only closed, rounded, many-faced pieces count as a trunk (a few tall stalk faces on a card plant do not).
+    def _span(group):
+        z = [points[v][2] for f in group for v in faces[f]]
+        return (max(z) - min(z)) / max(height, 1e-12) if z else 0.0
+    tall_body = body_share >= .015 and any(
+        len(p.faces) >= 24 and p.open_edge_fraction < .10 and p.thickness_ratio > .25 and _span(p.faces) >= .30
+        and not set(p.faces) & card_ids for p in components)
+    if card_share >= .015 and (body_share >= .09 or substantial_body >= .025 or tall_body) and card_share + body_share >= .80:
         kind, confidence = BodyType.SOLID_WITH_CARDS, min(.98, card_share + body_share)
     elif card_share >= .90 and body_share < .09:
         kind, confidence = BodyType.CARDS_ONLY, card_share
     elif card_share < .015 and body_share >= .82:
         kind, confidence = BodyType.SOLID_3D, body_share
+    elif card_share < .015 and thin_share < .90 and body_share >= .30 and body_share + thin_share >= .90 and not any(
+            flags[f][0] for f in thin_ids):
+        # Case 2026-12-14 (FungusBrain, WastelandFungusStalk): opaque thin lobes/caps around a modelled body.
+        kind, confidence = BodyType.SOLID_3D, min(.9, body_share + thin_share)
     elif not card_ids and thin_share >= .90:
         kind, confidence = BodyType.THIN_SHELL, thin_share
     else:
@@ -329,14 +375,79 @@ def _inspect_uv(obj, texture_info, unit_factor):
                     100 * flip_area / max(uv_area, 1e-30), overlap, density)
 
 
-def inspect_mesh(obj, *, details=True):
-    """Inspect an object-mode mesh in world space. Wind only needs geometry."""
+def _face_cutout(obj, flags):
+    """Per polygon: share of 5 diffuse-alpha samples (UV centroid + corners pulled 25% in) below 0.5, for
+    alpha-tested materials only; -1 = unknown. Images are sampled from a 512 px copy. Case 2026-12-14."""
+    import bpy
+    try:
+        mesh = obj.data
+        layer = mesh.uv_layers.active
+        if layer is None or not any(a for a, _ in flags.values()):
+            return None
+        small = {}
+        for i, slot in enumerate(obj.material_slots):
+            mat = slot.material
+            if mat is None or not flags.get(i, (False, False))[0] or not (mat.use_nodes and mat.node_tree):
+                continue
+            imgs = [n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.image and all(n.image.size)]
+            pick = next((im for im in imgs if any(h in (im.name + " " + im.filepath).lower()
+                                                  for h in ("_d.", "_d ", "diffuse", "albedo", "base"))), imgs[0] if imgs else None)
+            if pick is None or pick.channels < 4:
+                continue
+            tmp = pick.copy()
+            try:
+                w, h = tmp.size
+                if max(w, h) > 512:
+                    tmp.scale(512, max(1, 512 * h // w))
+                w, h = tmp.size
+                px = np.empty(w * h * 4, dtype=np.float32)
+                tmp.pixels.foreach_get(px)
+                small[i] = px.reshape(h, w, 4)[..., 3]
+            finally:
+                bpy.data.images.remove(tmp)
+        if not small:
+            return None
+        uv = np.empty(len(layer.data) * 2, dtype=np.float32)
+        layer.data.foreach_get("uv", uv)
+        uv = uv.reshape(-1, 2)
+        out = []
+        for poly in mesh.polygons:
+            a = small.get(poly.material_index)
+            if a is None:
+                out.append(-1.0)
+                continue
+            pts = uv[poly.loop_start:poly.loop_start + poly.loop_total]
+            c = pts.mean(axis=0)
+            samp = np.vstack([c, pts[:4] * .75 + c * .25])
+            h, w = a.shape
+            x = np.clip((np.mod(samp[:, 0], 1.0) * w).astype(int), 0, w - 1)
+            y = np.clip((np.mod(samp[:, 1], 1.0) * h).astype(int), 0, h - 1)
+            out.append(float((a[y, x] < .5).mean()))
+        return out
+    except Exception as exc:          # never block the inspector; fall back to the geometry-only rule
+        print(f"[mesh_inspector] texture cut-out sampling skipped: {exc}")
+        return None
+
+
+def _ledger(obj, geometry, source, triangles=None):
+    try:
+        from . import case_ledger
+        case_ledger.record(obj, geometry, source=source, triangles=triangles)
+    except Exception:
+        pass
+
+
+def inspect_mesh(obj, *, details=True, source="inspector"):
+    """Inspect an object-mode mesh in world space. Wind only needs geometry.
+    Every run is written to the local case ledger (case_ledger.py, 2026-12-14)."""
     mesh = obj.data
     flags, texture_info = _material_info(obj, details)
     geometry = inspect_geometry([obj.matrix_world @ v.co for v in mesh.vertices],
                                 [tuple(p.vertices) for p in mesh.polygons],
-                                [p.material_index for p in mesh.polygons], flags)
+                                [p.material_index for p in mesh.polygons], flags,
+                                face_cutout=_face_cutout(obj, flags))
     if not details:
+        _ledger(obj, geometry, source)
         return geometry
     from .fo4_scale import FO4_UNIT_SCALE_INV
     from .fo4 import FO4_MAX_TRIS_PER_MESH, FO4_MAX_VERTS_PER_MESH
@@ -358,6 +469,7 @@ def inspect_mesh(obj, *, details=True):
         alphas = [entry.color[channel] for entry in va.data]
         alpha_range = min(alphas), max(alphas)
     tris = sum(max(0, p.loop_total - 2) for p in mesh.polygons)
+    _ledger(obj, geometry, source, tris)
     return MeshInspection(geometry, uv, tuple(t for _, t in texture_info), attributes,
                           obj.vertex_groups.get("Wind") is not None, alpha_range, scale,
                           tris, len(mesh.vertices),
