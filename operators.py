@@ -18163,39 +18163,10 @@ class FO4_OT_ExtractBA2Asset(Operator):
 
 
 # ---------------------------------------------------------------------------
-# Stub operators — referenced in UI panels, implementation pending
+# Note: FO4_OT_CheckNVTTInstallation and FO4_OT_TestDDSConverters live in
+# texture_helpers/conversion_operators.py (full tool detection UI/reporting).
+# Stubs previously here overwrote them at registration time and were removed.
 # ---------------------------------------------------------------------------
-
-class FO4_OT_CheckNVTTInstallation(bpy.types.Operator):
-    """Check whether NVTT (nvidia-texture-tools) is installed and accessible"""
-    bl_idname  = "fo4.check_nvtt_installation"
-    bl_label   = "Check NVTT Installation"
-    bl_options = {'REGISTER'}
-
-    def execute(self, context):
-        import shutil
-        nvtt = shutil.which("nvtt_export") or shutil.which("nvcompress")
-        if nvtt:
-            self.report({'INFO'}, f"NVTT found: {nvtt}")
-        else:
-            self.report({'WARNING'}, "NVTT not found. Install nvidia-texture-tools or set the path in addon preferences.")
-        return {'FINISHED'}
-
-
-class FO4_OT_TestDDSConverters(bpy.types.Operator):
-    """Run a quick self-test to confirm DDS conversion tools are working"""
-    bl_idname  = "fo4.test_dds_converters"
-    bl_label   = "Self-Test DDS Converters"
-    bl_options = {'REGISTER'}
-
-    def execute(self, context):
-        import shutil
-        results = []
-        for tool in ("nvtt_export", "nvcompress", "texconv"):
-            path = shutil.which(tool)
-            results.append(f"{tool}: {'✓ ' + path if path else '✗ not found'}")
-        self.report({'INFO'}, " | ".join(results))
-        return {'FINISHED'}
 
 
 class FO4_OT_ImportESPCell(bpy.types.Operator):
@@ -18518,8 +18489,6 @@ classes = (
     FO4_OT_RemoveEmittancePulse,
     # BA2 archive extraction
     FO4_OT_ExtractBA2Asset,
-    FO4_OT_CheckNVTTInstallation,
-    FO4_OT_TestDDSConverters,
     FO4_OT_ImportESPCell,
 )
 
