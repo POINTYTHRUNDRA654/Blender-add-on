@@ -1482,7 +1482,7 @@ class AnimationHelpers:
     @staticmethod
     def generate_wind_weights(mesh_obj, group_name="Wind", axis='Z', invert=False,
                               base_anchor=0.15, per_piece=True, plant_type='AUTO',
-                              reference_nif=None):
+                              reference_nif=None, use_mesh_inspector=False):
         """Generate a wind‑weight vertex group with an anchored (solid) base.
 
         The algorithm computes a falloff along the specified local axis
@@ -1521,6 +1521,14 @@ class AnimationHelpers:
             bpy.ops.object.mode_set(mode='OBJECT')
 
         mesh = mesh_obj.data
+        detected = None
+        case_note = ""
+        if use_mesh_inspector:
+            from .plant_wind import classify_wind, geometry_weights
+
+            detected = classify_wind(mesh_obj, plant_type, axis, invert, reference_nif)
+        mesh_obj.pop("fo4_wind_geometry_case", None)
+
         # ensure vertex group exists
         vg = mesh_obj.vertex_groups.get(group_name)
         if vg is None:
@@ -1538,6 +1546,23 @@ class AnimationHelpers:
         minv = min(values) if values else 0.0
         maxv = max(values) if values else 0.0
         diff = maxv - minv
+
+        if detected is not None:
+            current_type = plant_type if plant_type and plant_type != 'AUTO' else \
+                AnimationHelpers.detect_wind_plant_type(mesh_obj)
+            # Keep the established cloth and separate trunk/canopy wind cases.
+            split_tree = per_piece and current_type == 'TREE' and AnimationHelpers._split_tree_parts(mesh_obj)
+            if current_type not in AnimationHelpers.WIND_CLOTH_TYPES and not split_tree:
+                new_weights, case_note = geometry_weights(detected, coords, base_anchor)
+                if new_weights is not None:
+                    mesh_obj["fo4_wind_geometry_case"] = detected.body_type.value
+                    mesh_obj["fo4_wind_type"] = current_type
+                    mesh_obj["fo4_wind_reference_note"] = ""
+                    for i, weight in enumerate(new_weights):
+                        vg.add([i], float(weight), 'REPLACE')
+                    return True, case_note
+            if not case_note:
+                case_note = f"Detected: {detected.body_type.value} — existing wind profile"
 
         if abs(diff) < 1e-6:
             # degenerate case: all verts together, give them full weight
@@ -1625,6 +1650,7 @@ class AnimationHelpers:
         return True, (
             f"Wind weights ('{group_name}') generated "
             f"(base {int(base_anchor * 100)}% anchored)" + (f"; {note}" if note else "")
+            + (f" | {case_note}" if case_note else "")
         )
 
     @staticmethod
@@ -1865,9 +1891,14 @@ class AnimationHelpers:
                 va = mesh.color_attributes.new(
                     name="VERTEX_ALPHA", type='FLOAT_COLOR', domain='POINT'
                 )
-            for vi in range(len(mesh.vertices)):
-                w = weights.get(vi, 0.0)
-                va.data[vi].color = (w, w, w, 1.0)
+            if mesh_obj.get("fo4_wind_geometry_case") and va.domain == 'CORNER':
+                for loop in mesh.loops:
+                    w = weights.get(loop.vertex_index, 0.0)
+                    va.data[loop.index].color = (w, w, w, 1.0)
+            else:
+                for vi in range(len(mesh.vertices)):
+                    w = weights.get(vi, 0.0)
+                    va.data[vi].color = (w, w, w, 1.0)
             wrote_alpha_map = True
         except Exception as exc:
             print(f"[AnimationHelpers] Could not write 'VERTEX_ALPHA': {exc}")
@@ -2003,13 +2034,15 @@ class AnimationHelpers:
 
         ok, msg = AnimationHelpers.generate_wind_weights(mesh_obj, group_name="Wind",
                                                          plant_type=plant_type,
-                                                         reference_nif=reference_nif)
+                                                         reference_nif=reference_nif, use_mesh_inspector=True)
         if not ok:
             return False, msg
 
         # Mirror the wind weights into vertex color alpha so FO4's BSLeafAnimNode
         # can read the per-vertex sway amount in-engine.
         vc_ok, vc_msg = AnimationHelpers.apply_wind_vertex_colors(mesh_obj, alpha_scale=alpha_scale)
+        if not vc_ok and mesh_obj.get("fo4_wind_geometry_case"):
+            return False, vc_msg
         vc_note = f" | {vc_msg}" if not vc_ok else ""
 
         mesh_obj["fo4_object_type"]    = "VEGETATION"
@@ -2031,6 +2064,7 @@ class AnimationHelpers:
         return True, (
             f"Vegetation wind applied to '{mesh_obj.name}' "
             f"(vertex group + vertex color alpha gradient){fix_note}{vc_note}"
+            + (f" | {msg}" if "Detected:" in msg else "")
             + (f" -- {mesh_obj.get('fo4_wind_reference_note')}"
                if mesh_obj.get("fo4_wind_reference_note") else "")
         )
@@ -2056,7 +2090,12 @@ class AnimationHelpers:
         AnimationHelpers.ensure_wind_ready(mesh_obj, auto_fix=True)
 
         # ensure weight channel exists
-        AnimationHelpers.generate_wind_weights(mesh_obj)
+        ok, weights_msg = AnimationHelpers.generate_wind_weights(mesh_obj, use_mesh_inspector=True)
+        if not ok:
+            return False, weights_msg
+        geometry_case = mesh_obj.get("fo4_wind_geometry_case")
+        solid = geometry_case == "SOLID_3D"
+        mesh_world = mesh_obj.matrix_world.copy() if geometry_case else None
 
         arm_obj = None
         # look for existing armature modifier with Wind bone
@@ -2077,8 +2116,9 @@ class AnimationHelpers:
             bpy.context.view_layer.objects.active = arm_obj
             bpy.ops.object.mode_set(mode='EDIT')
             bone = arm.edit_bones.new("Wind")
-            bone.head = mesh_obj.location
-            bone.tail = mesh_obj.location + Vector((0.0, 0.0, 0.1))
+            pivot = mesh_world.translation if mesh_world is not None else mesh_obj.location
+            bone.head = pivot
+            bone.tail = pivot + Vector((0.0, 0.0, 0.1))
             bpy.ops.object.mode_set(mode='OBJECT')
             mesh_obj.parent = arm_obj
             wm = mesh_obj.modifiers.new(name="WindArmature", type='ARMATURE')
@@ -2091,6 +2131,16 @@ class AnimationHelpers:
             if "Wind" not in arm_obj.data.bones:
                 return False, "Existing armature lacks a 'Wind' bone"
 
+        if mesh_world is not None:
+            mesh_obj.matrix_world = mesh_world
+        if geometry_case or arm_obj.get("fo4_wind_case_preview"):
+            # Blender normalizes a single bone's nonzero deform weights.
+            # The modifier mask restores their amplitude as an actual
+            # per-vertex influence in the geometry-based preview.
+            for modifier in mesh_obj.modifiers:
+                if modifier.type == 'ARMATURE' and modifier.object == arm_obj:
+                    modifier.vertex_group = "Wind" if geometry_case else ""
+
         # create/assign action
         if not arm_obj.animation_data:
             arm_obj.animation_data_create()
@@ -2099,7 +2149,23 @@ class AnimationHelpers:
         # and Blender 5.0's layered action system is used correctly.
         _assign_action_to_id(arm_obj.animation_data, action)
         idx = {'X':0,'Y':1,'Z':2}.get(axis.upper(),0)
-        data_path = f'pose.bones["Wind"].rotation_euler'
+        data_path = 'pose.bones["Wind"].rotation_euler'
+        if solid:
+            # A horizontal translation at each height keeps each section's
+            # diameter fixed. Blending a rotation with rest pose shrinks it.
+            bone = arm_obj.pose.bones["Wind"]
+            bone.rotation_euler = (0, 0, 0)
+            idx = 2 if axis.upper() == 'Y' else 0
+            points_z = [(mesh_obj.matrix_world @ v.co).z for v in mesh_obj.data.vertices]
+            amplitude *= .20 * (max(points_z) - min(points_z))
+            data_path = 'pose.bones["Wind"].location'
+        elif arm_obj.get("fo4_wind_translation_preview"):
+            arm_obj.pose.bones["Wind"].location = (0, 0, 0)
+        if geometry_case == "SOLID_WITH_CARDS":
+            arm_obj.pose.bones["Wind"].rotation_mode = 'XYZ'
+            amplitude = max(-.045, min(.045, amplitude))
+        arm_obj["fo4_wind_translation_preview"] = solid
+        arm_obj["fo4_wind_case_preview"] = bool(geometry_case)
         # _get_action_fcurves() returns the right container on all Blender
         # versions: flat action.fcurves (< 4.4) or the layered-strip fcurves
         # (≥ 4.4 / 5.0) where action.fcurves no longer exists.
@@ -2164,7 +2230,7 @@ class AnimationHelpers:
         # and will NOT be exported — the NIF exporter reads the Wind vertex
         # group weights directly.
         mesh_obj["fo4_object_type"] = "VEGETATION"
-        return True, "Wind animation armature created"
+        return True, "Wind animation armature created" + (f" | {weights_msg}" if "Detected:" in weights_msg else "")
 
     @staticmethod
     def start_wind_preview(speed: float = 0.05, axis: str = 'X'):
@@ -2179,7 +2245,8 @@ class AnimationHelpers:
         def _handler(scene):
             import math
             for obj in scene.objects:
-                if obj.type == 'ARMATURE' and 'Wind' in obj.pose.bones:
+                if (obj.type == 'ARMATURE' and 'Wind' in obj.pose.bones
+                        and not obj.get("fo4_wind_case_preview")):
                     bone = obj.pose.bones['Wind']
                     idx = {'X':0,'Y':1,'Z':2}.get(axis.upper(),0)
                     # Bounded oscillation.  The old code did '+= speed' every
@@ -2305,8 +2372,9 @@ class AnimationHelpers:
             bpy.context.view_layer.objects.active = arm_obj
             bpy.ops.object.mode_set(mode='EDIT')
             bone = arm.edit_bones.new("Wind")
-            bone.head = mesh_obj.location
-            bone.tail = mesh_obj.location + Vector((0.0, 0.0, 0.1))
+            pivot = mesh_world.translation if mesh_world is not None else mesh_obj.location
+            bone.head = pivot
+            bone.tail = pivot + Vector((0.0, 0.0, 0.1))
             bpy.ops.object.mode_set(mode='OBJECT')
             mesh_obj.parent = arm_obj
             wm = mesh_obj.modifiers.new(name="_WindTestArmature", type='ARMATURE')

@@ -2313,6 +2313,7 @@ class FO4_PT_AnimationPanel(_FO4SubPanel):
         type_col = wind_box.column(align=True)
         type_col.enabled = bool(has_mesh)
         type_col.label(text="Vegetation (no armature):", icon='PARTICLE_POINT')
+        type_col.operator("fo4.inspect_mesh", icon='VIEWZOOM')
         veg_row = type_col.row(align=True)
         veg_row.operator("fo4.vegetation_wind_setup",
                          text="Vegetation Wind (Vertex Groups)", icon='FORCE_WIND')

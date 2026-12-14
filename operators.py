@@ -3197,6 +3197,74 @@ class FO4_OT_CreateIdleAnimation(Operator):
         return context.window_manager.invoke_props_dialog(self)
 
 
+class FO4_OT_InspectMesh(Operator):
+    """Measure the active mesh without modifying it"""
+    bl_idname = "fo4.inspect_mesh"
+    bl_label = "Inspect Mesh"
+    _inspection = None
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and obj.type == 'MESH' and obj.mode == 'OBJECT'
+
+    def execute(self, context):
+        from .mesh_inspector import inspect_mesh
+
+        self._inspection = inspect_mesh(context.active_object)
+        result = self._inspection
+        self.report({'INFO'}, f"{result.geometry.body_type.value} | {result.triangles:,} triangles")
+        return {'FINISHED'}
+
+    def invoke(self, context, event):
+        self.execute(context)
+        return context.window_manager.invoke_props_dialog(self, width=520)
+
+    def draw(self, context):
+        r = self._inspection
+        if r is None:
+            return
+        g = r.geometry
+        layout = self.layout
+        layout.label(text=f"{g.body_type.value}  •  {g.confidence:.0%} evidence score", icon='MESH_DATA')
+        box = layout.box()
+        box.label(text=f"{r.triangles:,} triangles  •  {r.vertices:,} vertices  •  {len(g.patches):,} patches")
+        if r.exceeds_shape_budget:
+            box.label(text="Exceeds the 65,535 vertex or triangle budget for one FO4 shape", icon='ERROR')
+        sizes = " × ".join(f"{b - a:.3g}" for a, b in zip(*g.bounds))
+        box.label(text=f"{sizes}   {r.scale}")
+        box.label(text=f"Cards {len(g.cards):,} / {len(g.card_faces):,} faces ({g.card_area_fraction:.0%} of area)")
+        box.label(text=f"Volumetric {g.body_area_fraction:.0%}  •  Thin sheet {g.thin_area_fraction:.0%}")
+        box.label(text=f"Root zone {len(g.root_vertices):,} verts  •  Upper 40% {len(g.canopy_vertices):,} verts")
+        box.label(text="Height bins   " + " / ".join(map(str, g.height_profile)))
+        box.label(text="Wind group present" if r.wind_group else "No Wind vertex group")
+        if r.alpha_range is not None:
+            box.label(text=f"Vertex alpha {r.alpha_range[0]:.3f}–{r.alpha_range[1]:.3f}")
+        if r.color_layers:
+            box.label(text="Colors  " + ", ".join(r.color_layers))
+        uv = layout.box()
+        if r.uv is None:
+            uv.label(text="No active UV map")
+        else:
+            u = r.uv
+            shattered = "  •  Shattered" if u.shattered else ""
+            uv.label(text=f"{u.layout}  •  {u.islands:,} islands{shattered}")
+            overlap = f"{u.overlap_percent:.1f}% atlas overlap" if u.overlap_percent is not None else "UVs extend outside the atlas"
+            uv.label(text=f"{u.flipped_percent:.1f}% flipped  •  {overlap}")
+            if u.texels_per_unit is not None:
+                uv.label(text=f"{u.texels_per_unit:.2f} texels per Fallout 4 unit")
+                uv.label(text="Vanilla middle 80%   Plants 6.1–39.0   Trees 3.4–24.9")
+        maps = layout.box()
+        maps.label(text=f"Texture maps  •  {len(r.textures)}")
+        for texture in r.textures[:12]:
+            dimensions = " × ".join(map(str, texture.size)) if all(texture.size) else "size unknown"
+            alpha = "  •  alpha channel" if texture.has_alpha_channel else ""
+            maps.label(text=f"{texture.slot}  •  {texture.image}  •  {dimensions}{alpha}",
+                       icon='IMAGE_DATA' if texture.available else 'ERROR')
+        if len(r.textures) > 12:
+            maps.label(text=f"{len(r.textures) - 12} more maps")
+
+
 class FO4_OT_GenerateWindWeights(Operator):
     """Generate a wind/vortex weight group for the active mesh"""
     bl_idname = "fo4.generate_wind_weights"
@@ -3212,7 +3280,7 @@ class FO4_OT_GenerateWindWeights(Operator):
             self.report({'ERROR'}, "Select a mesh object")
             return {'CANCELLED'}
 
-        ok, msg = animation_helpers.AnimationHelpers.generate_wind_weights(obj)
+        ok, msg = animation_helpers.AnimationHelpers.generate_wind_weights(obj, use_mesh_inspector=True)
         if ok:
             self.report({'INFO'}, msg)
             _notify(msg, 'INFO')
@@ -3277,7 +3345,7 @@ class FO4_OT_BatchGenerateWindWeights(Operator):
             self.report({'ERROR'}, "No mesh objects selected")
             return {'CANCELLED'}
         for m in meshes:
-            animation_helpers.AnimationHelpers.generate_wind_weights(m)
+            animation_helpers.AnimationHelpers.generate_wind_weights(m, use_mesh_inspector=True)
         self.report({'INFO'}, f"Processed {len(meshes)} meshes")
         return {'FINISHED'}
 
@@ -3788,7 +3856,7 @@ class FO4_OT_VegetationWindSetup(Operator):
         description=("How the wind is painted, matched to how Bethesda paints that kind of "
                      "object (scan of every wind mesh in the game)"),
         items=[
-            ('AUTO',   "Auto (from the name)", "Picks the type from the object/material name"),
+            ('AUTO',   "Auto (inspect mesh)", "Uses geometry for solid bodies and cards, with the existing plant profiles as a fallback"),
             ('TREE',   "Tree",          "Wind rises along each branch, up to full; low pieces anchored"),
             ('SHRUB',  "Shrub / Bush",  "Along each piece, up to ~185 of 255; low pieces anchored"),
             ('PLANT',  "Plant / Flower / Fungus", "Along each piece, up to ~130; low pieces anchored"),
@@ -3874,6 +3942,7 @@ class FO4_OT_VegetationWindSetup(Operator):
             return {'CANCELLED'}
 
         ok_count = 0
+        case_notes = {}
         # A preset implies its type unless the user picked one explicitly.
         _preset_type = {'GRASS': 'GRASS', 'SHRUB': 'SHRUB', 'SHRUB_STORM': 'SHRUB',
                         'TREE': 'TREE', 'TREE_STORM': 'TREE',
@@ -3893,12 +3962,20 @@ class FO4_OT_VegetationWindSetup(Operator):
                 obj["fo4_underwater"] = True
             if ok:
                 ok_count += 1
+                if " | Detected:" in msg:
+                    note = msg.split(" | Detected:", 1)[1].split(" [wind type:", 1)[0]
+                    case_notes[note] = case_notes.get(note, 0) + 1
                 _notify(msg, 'INFO')
             else:
                 self.report({'WARNING'}, f"{obj.name}: {msg}")
 
-        self.report({'INFO'}, f"Vegetation wind applied to {ok_count}/{len(targets)} mesh(es)")
-        return {'FINISHED'}
+        summary = f"Vegetation wind applied to {ok_count}/{len(targets)} mesh(es)"
+        if case_notes:
+            summary += " | Detected:" + " /".join(
+                f"{note} ({count})" if len(targets) > 1 else note
+                for note, count in case_notes.items())
+        self.report({'INFO'}, summary)
+        return {'FINISHED'} if ok_count else {'CANCELLED'}
 
 
 class FO4_OT_FixWindVertexColors(Operator):
@@ -16238,7 +16315,7 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
             else:
                 blockers.append("Could not create vegetation material")
             if animation_helpers:
-                ok, msg = animation_helpers.AnimationHelpers.generate_wind_weights(obj)
+                ok, msg = animation_helpers.AnimationHelpers.generate_wind_weights(obj, use_mesh_inspector=True)
                 if ok:
                     applied.append(msg)
                 else:
@@ -16258,7 +16335,7 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
                     obj, amplitude=amp, period=period, axis='X'
                 )
                 if ok:
-                    applied.append(f"Wind armature + animation applied ({preset} / {tuning_label})")
+                    applied.append(f"{msg} ({preset} / {tuning_label})")
                 else:
                     blockers.append(f"Wind animation setup failed: {msg}")
 
@@ -18179,6 +18256,7 @@ classes = (
     FO4_OT_EnforceBoneLimit,
     FO4_OT_NormalizeWeights,
     FO4_OT_CreateIdleAnimation,
+    FO4_OT_InspectMesh,
     FO4_OT_GenerateWindWeights,
     FO4_OT_AutoWeightPaint,
     FO4_OT_ApplyWindAnimation,
