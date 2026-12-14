@@ -602,6 +602,13 @@ def register():
                 _name = getattr(_mod, "__name__", str(_mod))
                 print(f"⚠ Phase 2 register {_name}: {_e}")
         print("  Phase 2 complete — all features available.")
+        # Round-trip guard (developer only; does nothing unless <config>/fo4_dev_mode.enable exists). Billy 2026-12-14.
+        try:
+            _rtg = _try_import("roundtrip_guard")
+            if _rtg is not None and _rtg.install():
+                print("  Round-trip guard: ON (developer mode) - exports are fingerprinted, re-imports compared")
+        except Exception as _e:
+            print(f"  Round-trip guard skipped: {_e}")
 
         # Collision hulls laid out like vanilla for EVERY export, PyNifly's own
         # File > Export included: PyNifly's packer writes too few planes, and a
