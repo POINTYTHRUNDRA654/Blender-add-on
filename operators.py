@@ -2576,6 +2576,76 @@ class FO4_OT_CreateBaseMesh(Operator):
 
         return {'FINISHED'}
 
+
+def _sync_optimize_prefs(context, apply_transforms, threshold, preserve_uvs):
+    """Sync Optimize settings to addon preferences or fallback scene properties."""
+    prefs = preferences.get_preferences() if preferences else None
+    if prefs:
+        prefs.optimize_apply_transforms = apply_transforms
+        prefs.optimize_remove_doubles_threshold = threshold
+        prefs.optimize_preserve_uvs = preserve_uvs
+    else:
+        scene = context.scene
+        if hasattr(scene, "fo4_opt_apply_transforms"):
+            scene.fo4_opt_apply_transforms = apply_transforms
+        if hasattr(scene, "fo4_opt_doubles"):
+            scene.fo4_opt_doubles = threshold
+        if hasattr(scene, "fo4_opt_preserve_uvs"):
+            scene.fo4_opt_preserve_uvs = preserve_uvs
+
+
+def _run_optimize_meshes_shared(
+    context,
+    objects,
+    *,
+    limited_dissolve=False,
+    dissolve_angle=1.0,
+    target_faces=0,
+    apply_transforms=True,
+    threshold=0.0001,
+    preserve_uvs=True,
+    sync_prefs=True,
+):
+    """Shared FO4 mesh optimization runner for single & batch operators."""
+    if not mesh_helpers:
+        return False, "mesh_helpers module unavailable", (0, 0)
+    if sync_prefs:
+        _sync_optimize_prefs(context, apply_transforms, threshold, preserve_uvs)
+    if len(objects) == 1:
+        obj = objects[0]
+        context.view_layer.objects.active = obj
+        ok, msg = mesh_helpers.MeshHelpers.optimize_mesh(
+            obj,
+            limited_dissolve=limited_dissolve,
+            dissolve_angle_deg=dissolve_angle,
+            target_faces=target_faces,
+        )
+        return ok, msg, (1 if ok else 0, 0 if ok else 1)
+
+    success_count = 0
+    failed_count = 0
+    errors = []
+    for obj in objects:
+        context.view_layer.objects.active = obj
+        try:
+            ok, msg = mesh_helpers.MeshHelpers.optimize_mesh(
+                obj,
+                limited_dissolve=limited_dissolve,
+                dissolve_angle_deg=dissolve_angle,
+                target_faces=target_faces,
+            )
+            if ok:
+                success_count += 1
+            else:
+                failed_count += 1
+                errors.append(f"{obj.name}: {msg}")
+        except Exception as e:
+            failed_count += 1
+            errors.append(f"{obj.name}: {e}")
+    summary = f"Optimized {success_count} meshes, {failed_count} failed"
+    return success_count > 0 or failed_count == 0, (summary, errors), (success_count, failed_count)
+
+
 class FO4_OT_OptimizeMesh(Operator):
     """Optimize mesh for Fallout 4.
 
@@ -2714,25 +2784,16 @@ two halves of a vegetation mesh that need to merge into one FO4-ready asset."""
                 if removed:
                     self.report({'INFO'}, f"Unified material slots: removed {removed} duplicate slot(s)")
 
-        prefs = preferences.get_preferences() if preferences else None
-        if prefs:
-            prefs.optimize_apply_transforms = self.apply_transforms
-            prefs.optimize_remove_doubles_threshold = self.threshold
-            prefs.optimize_preserve_uvs = self.preserve_uvs
-        else:
-            scene = context.scene
-            if hasattr(scene, "fo4_opt_apply_transforms"):
-                scene.fo4_opt_apply_transforms = self.apply_transforms
-            if hasattr(scene, "fo4_opt_doubles"):
-                scene.fo4_opt_doubles = self.threshold
-            if hasattr(scene, "fo4_opt_preserve_uvs"):
-                scene.fo4_opt_preserve_uvs = self.preserve_uvs
-
-        success, message = mesh_helpers.MeshHelpers.optimize_mesh(
-            obj,
+        success, message, _counts = _run_optimize_meshes_shared(
+            context,
+            [obj],
             limited_dissolve=self.limited_dissolve,
-            dissolve_angle_deg=self.dissolve_angle,  # stored as degrees directly
+            dissolve_angle=self.dissolve_angle,  # stored as degrees directly
             target_faces=self.target_faces if self.use_target else 0,
+            apply_transforms=self.apply_transforms,
+            threshold=self.threshold,
+            preserve_uvs=self.preserve_uvs,
+            sync_prefs=True,
         )
 
         if success:
@@ -6248,21 +6309,52 @@ class FO4_OT_ForgetDecimateSource(Operator):
         return {'FINISHED'}
 
 
+def _run_decimate_to_fo4_target(context, obj, keep_texture: bool):
+    """Shared runner for FO4 target-triangle decimation (used by both fo4.decimate_to_fo4 and fo4.smart_decimate)."""
+    target = context.scene.fo4_imageto3d_target_poly
+
+    if not advanced_mesh_helpers:
+        return False, "advanced_mesh_helpers unavailable - restart Blender", False, {}
+
+    obj.data.calc_loop_triangles()
+    current = len(obj.data.loop_triangles)
+    if current <= target:
+        return True, f"Already at or below target ({current:,} tris ≤ {target:,})", False, {'tri_count_after': current}
+
+    success, message, stats = _decimate_with_options(
+        context, obj, keep_texture, target_poly_count=target, preserve_uvs=True
+    )
+    if not success:
+        return False, message, False, stats
+
+    after_tris = stats.get('tri_count_after', stats.get('poly_count_after', '?'))
+    pct = stats.get('reduction_percent', 0)
+    info_msg = (
+        message if stats.get("texture_bake") else
+        f"Decimated: {current:,} → {after_tris:,} tris ({pct:.1f}% reduction)"
+    )
+    over_limit = isinstance(after_tris, int) and after_tris > 65535
+    return True, info_msg, over_limit, stats
+
+
 class FO4_OT_SmartDecimate(Operator):
-    """Intelligently reduce polygon count with feature preservation"""
+    """Unified mesh reduction front door: Ratio, Target Count, FO4 Budget, Full Optimize, or PyMeshLab QEC."""
     bl_idname = "fo4.smart_decimate"
     bl_label = "Smart Decimate"
     bl_options = {'REGISTER', 'UNDO'}
-    
+
     method: EnumProperty(
-        name="Method",
+        name="Mode",
         items=[
-            ('RATIO', "Ratio", "Use reduction ratio"),
+            ('RATIO', "Ratio", "Reduce polygons by percentage ratio"),
             ('TARGET', "Target Count", "Target specific polygon count"),
+            ('FO4_TARGET', "FO4 Budget Target", "Reduce to scene FO4 Target triangle budget (≤ 65,535 tris)"),
+            ('OPTIMIZE', "Full FO4 Optimize", "Apply transforms, merge doubles, optional dissolve + reduce"),
+            ('PYMESHLAB', "PyMeshLab QEC", "High-quality quadric edge collapse via PyMeshLab (if installed)"),
         ],
         default='RATIO'
     )
-    
+
     ratio: FloatProperty(
         name="Ratio",
         description="Reduction ratio (0.5 = 50% reduction)",
@@ -6270,71 +6362,277 @@ class FO4_OT_SmartDecimate(Operator):
         min=0.01,
         max=1.0
     )
-    
+
     target_poly_count: IntProperty(
         name="Target Poly Count",
-        description="Target polygon count",
+        description="Target polygon / triangle count",
         default=10000,
         min=100,
         max=1000000
     )
-    
+
     preserve_uvs: BoolProperty(
         name="Preserve UVs",
         description="Preserve UV seams during decimation",
         default=True
     )
-    
+
     keep_texture: BoolProperty(
         name="Keep Texture",
         description="Bake textures from the original mesh onto the reduced mesh",
         default=True,
     )
 
+    apply_to_selected: BoolProperty(
+        name="Apply to Selected",
+        description="Process all selected mesh objects instead of only the active mesh",
+        default=False,
+    )
+
+    join_selected: BoolProperty(
+        name="Join Selected First",
+        description="For Full FO4 Optimize: join selected mesh objects into one before optimizing",
+        default=False,
+    )
+
+    apply_transforms: BoolProperty(
+        name="Apply Transforms",
+        description="For Full FO4 Optimize: apply object transforms",
+        default=True,
+    )
+
+    threshold: FloatProperty(
+        name="Remove Doubles Thresh",
+        description="For Full FO4 Optimize: vertex merge distance",
+        default=0.0001,
+        min=0.0,
+        max=0.01,
+    )
+
+    limited_dissolve: BoolProperty(
+        name="Limited Dissolve",
+        description="For Full FO4 Optimize: merge coplanar faces before edge collapse",
+        default=False,
+    )
+
+    dissolve_angle: FloatProperty(
+        name="Dissolve Angle (deg)",
+        default=1.0,
+        min=0.01,
+        max=45.0,
+    )
+
+    use_target: BoolProperty(
+        name="Smart Reduce to Target",
+        description="For Full FO4 Optimize: reduce to Target Poly Count",
+        default=False,
+    )
+
+    pymeshlab_repair_first: BoolProperty(
+        name="Repair First (PyMeshLab)",
+        description="Run PyMeshLab mesh repair before decimation",
+        default=False,
+    )
+
+    pymeshlab_quality: FloatProperty(
+        name="Quality Threshold",
+        default=0.3,
+        min=0.0,
+        max=1.0,
+    )
+
+    advanced_options: BoolProperty(
+        name="Advanced / Batch Options",
+        description="Show batch selection and mode-specific advanced options",
+        default=False,
+    )
+
     def execute(self, context):
+        selected_meshes = [o for o in context.selected_objects if o.type == 'MESH']
         obj = context.active_object
-        
-        if not obj:
-            self.report({'ERROR'}, "No object selected")
-            return {'CANCELLED'}
+
+        if not obj or obj.type != 'MESH':
+            if selected_meshes:
+                obj = selected_meshes[0]
+            else:
+                self.report({'ERROR'}, "No object selected")
+                return {'CANCELLED'}
+
+        targets = selected_meshes if (self.apply_to_selected and selected_meshes) else [obj]
+
+        if self.method == 'OPTIMIZE':
+            target_obj = obj
+            if self.join_selected and len(selected_meshes) > 1:
+                context.view_layer.objects.active = target_obj
+                bpy.ops.object.join()
+                target_obj = context.active_object
+                if mesh_helpers:
+                    mesh_helpers.MeshHelpers.unify_material_slots(target_obj)
+                targets = [target_obj]
+
+            ok, res_msg, _counts = _run_optimize_meshes_shared(
+                context,
+                targets,
+                limited_dissolve=self.limited_dissolve,
+                dissolve_angle=self.dissolve_angle,
+                target_faces=self.target_poly_count if self.use_target else 0,
+                apply_transforms=self.apply_transforms,
+                threshold=self.threshold,
+                preserve_uvs=self.preserve_uvs,
+                sync_prefs=(len(targets) == 1),
+            )
+            if isinstance(res_msg, tuple):
+                summary, errors = res_msg
+                for err in errors:
+                    self.report({'WARNING'}, err)
+                res_msg = summary
+            self.report({'INFO'} if ok else {'ERROR'}, res_msg)
+            _notify(res_msg, 'INFO' if ok else 'ERROR')
+            return {'FINISHED'} if ok else {'CANCELLED'}
+
+        if self.method == 'PYMESHLAB':
+            from . import meshlab_helpers
+            ok_ml, ml_msg = meshlab_helpers._pymeshlab_available()
+            if not ok_ml:
+                self.report({'ERROR'}, f"PyMeshLab unavailable: {ml_msg}")
+                return {'CANCELLED'}
+            ok_count = 0
+            last_msg = ""
+            for t in targets:
+                if self.pymeshlab_repair_first:
+                    meshlab_helpers.run_repair(t, context)
+                ok_d, msg_d = meshlab_helpers.run_decimate(
+                    t, context,
+                    target_faces=self.target_poly_count,
+                    quality_threshold=self.pymeshlab_quality,
+                    preserve_boundary=self.preserve_uvs,
+                )
+                last_msg = msg_d
+                if ok_d:
+                    ok_count += 1
+                else:
+                    self.report({'WARNING'}, f"{t.name}: {msg_d}")
+            if ok_count == 0:
+                self.report({'ERROR'}, last_msg or "PyMeshLab decimation failed")
+                return {'CANCELLED'}
+            final_msg = last_msg if len(targets) == 1 else f"PyMeshLab decimated {ok_count}/{len(targets)} mesh(es)"
+            self.report({'INFO'}, final_msg)
+            _notify(final_msg, 'INFO')
+            return {'FINISHED'}
 
         if not advanced_mesh_helpers:
             self.report({'ERROR'}, "advanced_mesh_helpers module not available")
             return {'CANCELLED'}
 
-        # Decimate mesh
-        if self.method == 'TARGET':
-            success, message, stats = _decimate_with_options(
-                context, obj, self.keep_texture, target_poly_count=self.target_poly_count, preserve_uvs=self.preserve_uvs
-            )
-        else:
-            success, message, stats = _decimate_with_options(
-                context, obj, self.keep_texture, ratio=self.ratio, preserve_uvs=self.preserve_uvs
-            )
-        
-        if success:
-            self.report({'INFO'}, message)
-            _notify(
-                f"Decimated: {stats['reduction_percent']:.1f}% reduction", 'INFO'
-            )
-        else:
-            self.report({'ERROR'}, message)
-            return {'CANCELLED'}
-        
-        return {'FINISHED'}
-    
+        if self.method == 'FO4_TARGET':
+            ok_count = 0
+            last_msg = ""
+            for t in targets:
+                context.view_layer.objects.active = t
+                ok_f, msg_f, over_limit, _st = _run_decimate_to_fo4_target(context, t, self.keep_texture)
+                last_msg = msg_f
+                if ok_f:
+                    ok_count += 1
+                    if over_limit:
+                        self.report({'WARNING'}, f"{t.name}: still over FO4 65,535-triangle limit")
+                else:
+                    self.report({'WARNING'}, f"{t.name}: {msg_f}")
+            if ok_count == 0:
+                self.report({'ERROR'}, last_msg or "FO4 target decimation failed")
+                return {'CANCELLED'}
+            final_msg = last_msg if len(targets) == 1 else f"Decimated {ok_count}/{len(targets)} mesh(es) to FO4 target"
+            self.report({'INFO'}, final_msg)
+            _notify(final_msg, 'INFO')
+            return {'FINISHED'}
+
+        # RATIO or TARGET
+        ok_count = 0
+        last_msg = ""
+        last_stats = {}
+        for t in targets:
+            context.view_layer.objects.active = t
+            if self.method == 'TARGET':
+                success, message, stats = _decimate_with_options(
+                    context, t, self.keep_texture,
+                    target_poly_count=self.target_poly_count,
+                    preserve_uvs=self.preserve_uvs,
+                )
+            else:
+                success, message, stats = _decimate_with_options(
+                    context, t, self.keep_texture,
+                    ratio=self.ratio,
+                    preserve_uvs=self.preserve_uvs,
+                )
+            last_msg = message
+            last_stats = stats
+            if success:
+                ok_count += 1
+            else:
+                self.report({'WARNING'}, f"{t.name}: {message}")
+
+        if ok_count > 0:
+            if len(targets) == 1:
+                self.report({'INFO'}, last_msg)
+                _notify(f"Decimated: {last_stats.get('reduction_percent', 0):.1f}% reduction", 'INFO')
+            else:
+                msg = f"Decimated {ok_count}/{len(targets)} selected mesh(es)"
+                self.report({'INFO'}, msg)
+                _notify(msg, 'INFO')
+            return {'FINISHED'}
+
+        self.report({'ERROR'}, last_msg or "Decimation failed")
+        return {'CANCELLED'}
+
     def invoke(self, context, event):
-        return context.window_manager.invoke_props_dialog(self)
-    
+        return context.window_manager.invoke_props_dialog(self, width=360)
+
     def draw(self, context):
         layout = self.layout
         layout.prop(self, "method")
         if self.method == 'RATIO':
             layout.prop(self, "ratio")
-        else:
+            layout.prop(self, "preserve_uvs")
+            _draw_decimate_texture(layout, context, self)
+        elif self.method == 'TARGET':
             layout.prop(self, "target_poly_count")
-        layout.prop(self, "preserve_uvs")
-        _draw_decimate_texture(layout, context, self)
+            layout.prop(self, "preserve_uvs")
+            _draw_decimate_texture(layout, context, self)
+        elif self.method == 'FO4_TARGET':
+            obj = context.active_object
+            if obj and obj.type == 'MESH':
+                obj.data.calc_loop_triangles()
+                current = len(obj.data.loop_triangles)
+                target = context.scene.fo4_imageto3d_target_poly
+                layout.label(
+                    text=f"Current: {current:,} tris  →  Target: {target:,} (max 65,535)",
+                    icon='CHECKMARK' if current <= 65535 else 'ERROR',
+                )
+            layout.prop(context.scene, "fo4_imageto3d_target_poly")
+            _draw_decimate_texture(layout, context, self)
+        elif self.method == 'OPTIMIZE':
+            layout.prop(self, "apply_transforms")
+            layout.prop(self, "threshold")
+            layout.prop(self, "preserve_uvs")
+            layout.prop(self, "use_target")
+            if self.use_target:
+                layout.prop(self, "target_poly_count", text="Target Triangles")
+        elif self.method == 'PYMESHLAB':
+            layout.prop(self, "target_poly_count", text="Target Faces")
+            layout.prop(self, "preserve_uvs", text="Preserve Boundary")
+            layout.prop(self, "pymeshlab_repair_first")
+
+        layout.separator(factor=0.5)
+        layout.prop(self, "advanced_options", toggle=True, icon='PREFERENCES')
+        if self.advanced_options:
+            box = layout.box()
+            box.prop(self, "apply_to_selected")
+            if self.method == 'OPTIMIZE':
+                box.prop(self, "join_selected")
+                box.prop(self, "limited_dissolve")
+                if self.limited_dissolve:
+                    box.prop(self, "dissolve_angle")
+            elif self.method == 'PYMESHLAB':
+                box.prop(self, "pymeshlab_quality")
 
 
 class FO4_OT_DecimateToFO4(Operator):
@@ -6360,50 +6658,21 @@ class FO4_OT_DecimateToFO4(Operator):
             self.report({'ERROR'}, "Select a mesh object first")
             return {'CANCELLED'}
 
-        target = context.scene.fo4_imageto3d_target_poly
-
-        if not advanced_mesh_helpers:
-            self.report({'ERROR'}, "advanced_mesh_helpers unavailable - restart Blender")
-            return {'CANCELLED'}
-
-        # Use the real triangle count (not face count -- a quad/ngon mesh
-        # under-reports its actual export triangle total) so the early-exit
-        # check and the "Decimated: X -> Y tris" report below are both
-        # measuring what FO4's 65,535-triangle limit actually measures.
-        obj.data.calc_loop_triangles()
-        current = len(obj.data.loop_triangles)
-        if current <= target:
-            self.report({'INFO'}, f"Already at or below target ({current:,} tris ≤ {target:,})")
-            return {'FINISHED'}
-
-        success, message, stats = _decimate_with_options(
-            context, obj, self.keep_texture, target_poly_count=target, preserve_uvs=True
-        )
-        if success:
-            # tri_count_after is the real post-decimate triangle count
-            # (quads/ngons counted as their actual triangle contribution),
-            # which is what FO4's 65,535 export limit actually measures --
-            # 'poly_count_after' is face count and can undercount a
-            # quad-heavy mesh's real triangle total.
-            after_tris = stats.get('tri_count_after', stats.get('poly_count_after', '?'))
-            pct = stats.get('reduction_percent', 0)
-            self.report(
-                {'INFO'},
-                message if stats.get("texture_bake") else
-                f"Decimated: {current:,} → {after_tris:,} tris ({pct:.1f}% reduction)",
-            )
-            if isinstance(after_tris, int) and after_tris > 65535:
-                self.report(
-                    {'WARNING'},
-                    f"Still over FO4's 65,535-triangle limit ({after_tris:,} tris) -- "
-                    "run again with a lower target or split the mesh."
-                )
-            _notify(
-                f"Mesh ready for FO4: {after_tris:,} tris", 'INFO'
-            )
-        else:
+        ok, message, over_limit, stats = _run_decimate_to_fo4_target(context, obj, self.keep_texture)
+        if not ok:
             self.report({'ERROR'}, message)
             return {'CANCELLED'}
+
+        self.report({'INFO'}, message)
+        after_tris = stats.get('tri_count_after', stats.get('poly_count_after', '?'))
+        if over_limit:
+            self.report(
+                {'WARNING'},
+                f"Still over FO4's 65,535-triangle limit ({after_tris:,} tris) -- "
+                "run again with a lower target or split the mesh."
+            )
+        if 'reduction_percent' in stats:
+            _notify(f"Mesh ready for FO4: {after_tris:,} tris", 'INFO')
         return {'FINISHED'}
 
     def invoke(self, context, event):
@@ -9416,37 +9685,30 @@ class FO4_OT_BatchOptimizeMeshes(Operator):
     bl_idname = "fo4.batch_optimize_meshes"
     bl_label = "Batch Optimize Meshes"
     bl_options = {'REGISTER', 'UNDO'}
-    
+
     def execute(self, context):
         if not mesh_helpers:
             self.report({'ERROR'}, "mesh_helpers module unavailable")
             return {'CANCELLED'}
         selected_objects = [obj for obj in context.selected_objects if obj.type == 'MESH']
-
         if not selected_objects:
             self.report({'ERROR'}, "No mesh objects selected")
             return {'CANCELLED'}
 
-        success_count = 0
-        failed_count = 0
-        
-        for obj in selected_objects:
-            context.view_layer.objects.active = obj
-            try:
-                success, message = mesh_helpers.MeshHelpers.optimize_mesh(obj)
-                if success:
-                    success_count += 1
-                else:
-                    failed_count += 1
-                    self.report({'WARNING'}, f"{obj.name}: {message}")
-            except Exception as e:
-                failed_count += 1
-                self.report({'WARNING'}, f"{obj.name}: {str(e)}")
-        
-        self.report({'INFO'}, f"Optimized {success_count} meshes, {failed_count} failed")
-        _notify(
-            f"Batch optimized {success_count} meshes", 'INFO'
+        ok, res_msg, (success_count, _failed_count) = _run_optimize_meshes_shared(
+            context, selected_objects, sync_prefs=False
         )
+        if isinstance(res_msg, tuple):
+            summary, errors = res_msg
+            for err in errors:
+                self.report({'WARNING'}, err)
+            res_msg = summary
+        elif ok:
+            res_msg = f"Optimized 1 meshes, 0 failed"
+        else:
+            res_msg = f"Optimized 0 meshes, 1 failed"
+        self.report({'INFO'}, res_msg)
+        _notify(f"Batch optimized {success_count} meshes", 'INFO')
         return {'FINISHED'}
 
 
