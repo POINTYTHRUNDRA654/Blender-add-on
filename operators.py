@@ -6906,6 +6906,108 @@ class FO4_OT_GenerateLODAndCollision(Operator):
         return context.window_manager.invoke_props_dialog(self)
 
 
+def _run_collision_from_lowest_lod_single(obj, context, collision_type='DEFAULT', report_fn=None):
+    """Shared lowest-LOD collision generator."""
+    import re
+    if not mesh_helpers:
+        return False, "mesh_helpers module unavailable", None
+    if collision_type in ('NONE', 'GRASS', 'MUSHROOM'):
+        return True, f"Collision skipped for type '{collision_type}'", None
+
+    base_name = re.sub(r'_LOD\d+$', '', obj.name)
+    scene_objects = {o.name: o for o in context.scene.objects if o.type == 'MESH'}
+    lowest_lod = None
+    found_lod_level = 0
+    for i in range(4, 0, -1):
+        candidate = scene_objects.get(f"{base_name}_LOD{i}")
+        if candidate:
+            lowest_lod = candidate
+            found_lod_level = i
+            break
+
+    try:
+        if lowest_lod:
+            collision_obj = mesh_helpers.MeshHelpers.collision_from_lod_mesh(
+                lowest_lod, obj, collision_type=collision_type
+            )
+            source_label = f"{lowest_lod.name} (LOD{found_lod_level})"
+        else:
+            if report_fn:
+                report_fn({'WARNING'}, f"No LOD meshes found for '{base_name}' — building collision from full mesh")
+            collision_obj = mesh_helpers.MeshHelpers.add_collision_mesh(
+                obj, collision_type=collision_type
+            )
+            source_label = obj.name
+
+        if collision_obj:
+            msg = f"Collision mesh '{collision_obj.name}' created from {source_label}"
+            sealed = bool(collision_obj.get("fo4_collision_sealed_opening"))
+            if sealed:
+                msg += (
+                    f" -- WARNING: '{source_label}' has an opening cut "
+                    f"into it and this convex hull sealed it shut. Use "
+                    f"'Custom Collision (Exact Mesh)' instead if that "
+                    f"opening needs to stay open in-game."
+                )
+            print(f"\n{'='*70}\nCOLLISION FROM LOD\n{'='*70}")
+            print(f"Source: {source_label}")
+            print(f"Collision: {collision_obj.name} ({len(collision_obj.data.vertices)} verts, type={collision_type})")
+            print(f"{'='*70}\n")
+            return True, (msg, sealed), collision_obj
+        return False, "Failed to create collision mesh", None
+    except Exception as e:
+        return False, f"Collision from LOD failed: {str(e)}", None
+
+
+def _run_batch_collision_shared(selected_meshes, context, collision_type='DEFAULT', use_per_object_type=True, report_fn=None):
+    """Shared batch convex-hull collision generator."""
+    if not mesh_helpers:
+        return False, ("mesh_helpers module unavailable", False)
+    success_count = 0
+    skip_count = 0
+    fail_count = 0
+    sealed_openings = []
+    for obj in selected_meshes:
+        context.view_layer.objects.active = obj
+        try:
+            if use_per_object_type:
+                inferred = mesh_helpers.MeshHelpers.infer_collision_type(obj)
+                ctype = mesh_helpers.MeshHelpers.resolve_collision_type(
+                    getattr(obj, 'fo4_collision_type', inferred), inferred)
+            else:
+                ctype = collision_type
+            if ctype in ('NONE', 'GRASS', 'MUSHROOM'):
+                skip_count += 1
+                continue
+            collision_obj = mesh_helpers.MeshHelpers.add_collision_mesh(obj, collision_type=ctype)
+            if collision_obj:
+                success_count += 1
+                if collision_obj.get("fo4_collision_sealed_opening"):
+                    sealed_openings.append(obj.name)
+            else:
+                skip_count += 1
+        except Exception as e:
+            fail_count += 1
+            if report_fn:
+                report_fn({'WARNING'}, f"{obj.name}: {str(e)}")
+
+    msg = f"Collision created for {success_count} mesh(es)"
+    if skip_count:
+        msg += f", {skip_count} skipped (no-collision type)"
+    if fail_count:
+        msg += f", {fail_count} failed"
+    if sealed_openings:
+        names = ", ".join(sealed_openings)
+        msg += (
+            f". WARNING: {len(sealed_openings)} object(s) have an "
+            f"opening cut into them that this convex-hull pass sealed "
+            f"shut -- {names}. Use 'Custom Collision (Exact Mesh)' "
+            f"individually on those instead if the opening needs to "
+            f"stay open in-game."
+        )
+    return True, (msg, bool(sealed_openings))
+
+
 class FO4_OT_CollisionFromLowestLOD(Operator):
     """Convert the lowest LOD mesh into a collision mesh for the active object.
 
@@ -6941,73 +7043,23 @@ class FO4_OT_CollisionFromLowestLOD(Operator):
         return context.active_object is not None and context.active_object.type == 'MESH'
 
     def execute(self, context):
-        import re
         obj = context.active_object
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
-
-        if self.collision_type in ('NONE', 'GRASS', 'MUSHROOM'):
-            self.report({'INFO'}, f"Collision skipped for type '{self.collision_type}'")
-            return {'FINISHED'}
-
-        # Strip any existing _LOD* suffix to get the base name.
-        base_name = re.sub(r'_LOD\d+$', '', obj.name)
-
-        # Find the lowest LOD available (prefer LOD4 → LOD3 → LOD2 → LOD1).
-        scene_objects = {o.name: o for o in context.scene.objects if o.type == 'MESH'}
-        lowest_lod = None
-        lowest_level = 0
-        found_lod_level = 0
-        for i in range(4, 0, -1):
-            candidate = scene_objects.get(f"{base_name}_LOD{i}")
-            if candidate:
-                lowest_lod = candidate
-                found_lod_level = i
-                break
-
-        try:
-            if lowest_lod:
-                collision_obj = mesh_helpers.MeshHelpers.collision_from_lod_mesh(
-                    lowest_lod, obj, collision_type=self.collision_type
-                )
-                source_label = f"{lowest_lod.name} (LOD{found_lod_level})"
-            else:
-                # No LOD chain found — fall back to decimating the full source.
-                self.report({'WARNING'},
-                    f"No LOD meshes found for '{base_name}' — building collision from full mesh")
-                collision_obj = mesh_helpers.MeshHelpers.add_collision_mesh(
-                    obj, collision_type=self.collision_type
-                )
-                source_label = obj.name
-
-            if collision_obj:
-                msg = f"Collision mesh '{collision_obj.name}' created from {source_label}"
-                if collision_obj.get("fo4_collision_sealed_opening"):
-                    msg += (
-                        f" -- WARNING: '{source_label}' has an opening cut "
-                        f"into it and this convex hull sealed it shut. Use "
-                        f"'Custom Collision (Exact Mesh)' instead if that "
-                        f"opening needs to stay open in-game."
-                    )
-                    self.report({'WARNING'}, msg)
-                    _notify(msg, 'WARNING')
-                else:
-                    self.report({'INFO'}, msg)
-                    _notify(msg, 'INFO')
-                print(f"\n{'='*70}\nCOLLISION FROM LOD\n{'='*70}")
-                print(f"Source: {source_label}")
-                print(f"Collision: {collision_obj.name} "
-                      f"({len(collision_obj.data.vertices)} verts, "
-                      f"type={self.collision_type})")
-                print(f"{'='*70}\n")
-                return {'FINISHED'}
-            else:
-                self.report({'ERROR'}, "Failed to create collision mesh")
-                return {'CANCELLED'}
-        except Exception as e:
-            self.report({'ERROR'}, f"Collision from LOD failed: {str(e)}")
+        ok, payload, _cobj = _run_collision_from_lowest_lod_single(
+            obj, context, collision_type=self.collision_type, report_fn=self.report
+        )
+        if not ok:
+            self.report({'ERROR'}, payload)
             return {'CANCELLED'}
+        if isinstance(payload, tuple):
+            msg, sealed = payload
+            self.report({'WARNING'} if sealed else {'INFO'}, msg)
+            _notify(msg, 'WARNING' if sealed else 'INFO')
+        else:
+            self.report({'INFO'}, payload)
+        return {'FINISHED'}
 
     def invoke(self, context, event):
         obj = context.active_object
@@ -7099,56 +7151,18 @@ class FO4_OT_BatchGenerateCollision(Operator):
             self.report({'ERROR'}, "No mesh objects selected")
             return {'CANCELLED'}
 
-        success_count = 0
-        skip_count = 0
-        fail_count = 0
-        sealed_openings = []
-
-        for obj in selected_meshes:
-            context.view_layer.objects.active = obj
-            try:
-                if self.use_per_object_type:
-                    inferred = mesh_helpers.MeshHelpers.infer_collision_type(obj)
-                    ctype = mesh_helpers.MeshHelpers.resolve_collision_type(
-                        getattr(obj, 'fo4_collision_type', inferred), inferred)
-                else:
-                    ctype = self.collision_type
-
-                if ctype in ('NONE', 'GRASS', 'MUSHROOM'):
-                    skip_count += 1
-                    continue
-
-                collision_obj = mesh_helpers.MeshHelpers.add_collision_mesh(
-                    obj, collision_type=ctype
-                )
-                if collision_obj:
-                    success_count += 1
-                    if collision_obj.get("fo4_collision_sealed_opening"):
-                        sealed_openings.append(obj.name)
-                else:
-                    skip_count += 1
-            except Exception as e:
-                fail_count += 1
-                self.report({'WARNING'}, f"{obj.name}: {str(e)}")
-
-        msg = f"Collision created for {success_count} mesh(es)"
-        if skip_count:
-            msg += f", {skip_count} skipped (no-collision type)"
-        if fail_count:
-            msg += f", {fail_count} failed"
-        if sealed_openings:
-            names = ", ".join(sealed_openings)
-            msg += (
-                f". WARNING: {len(sealed_openings)} object(s) have an "
-                f"opening cut into them that this convex-hull pass sealed "
-                f"shut -- {names}. Use 'Custom Collision (Exact Mesh)' "
-                f"individually on those instead if the opening needs to "
-                f"stay open in-game."
-            )
-            self.report({'WARNING'}, msg)
-        else:
-            self.report({'INFO'}, msg)
-        _notify(msg, 'WARNING' if sealed_openings else 'INFO')
+        ok, (msg, has_warnings) = _run_batch_collision_shared(
+            selected_meshes,
+            context,
+            collision_type=self.collision_type,
+            use_per_object_type=self.use_per_object_type,
+            report_fn=self.report,
+        )
+        if not ok:
+            self.report({'ERROR'}, msg)
+            return {'CANCELLED'}
+        self.report({'WARNING'} if has_warnings else {'INFO'}, msg)
+        _notify(msg, 'WARNING' if has_warnings else 'INFO')
         return {'FINISHED'}
 
     def invoke(self, context, event):
@@ -11404,12 +11418,117 @@ class FO4_OT_AutoFixCommonIssues(Operator):
             return {'CANCELLED'}
 
 
+def _run_convex_collision_single(obj, simplify_ratio=0.25, collision_type='DEFAULT'):
+    """Shared single-mesh convex-hull collision generator."""
+    if not mesh_helpers:
+        return False, ("mesh_helpers module not available", False), None
+    obj.fo4_collision_type = collision_type
+    if collision_type in ('NONE', 'GRASS', 'MUSHROOM'):
+        return True, (f"Collision type '{collision_type}' skips creation", False), None
+    try:
+        collision_obj = mesh_helpers.MeshHelpers.add_collision_mesh(
+            obj, simplify_ratio=simplify_ratio, collision_type=collision_type
+        )
+        if not collision_obj:
+            raise RuntimeError("helper failed to create collision mesh")
+        if collision_obj.get("fo4_collision_sealed_opening"):
+            msg = (
+                f"Created collision mesh: {collision_obj.name} -- but "
+                f"'{obj.name}' has an opening cut into it, and a convex "
+                f"hull always seals openings shut. If that opening needs "
+                f"to stay open in-game, use 'Custom Collision (Exact "
+                f"Mesh)' instead."
+            )
+            return True, (msg, True), collision_obj
+        return True, (f"Created collision mesh: {collision_obj.name}", False), collision_obj
+    except Exception as e:
+        return False, (f"Failed to generate collision mesh: {str(e)}", False), None
+
+
+def _run_custom_collision_single(obj, collision_type='BUILDING'):
+    """Shared exact-mesh custom collision generator (with foliage fallback & 255-vert warning)."""
+    if not mesh_helpers:
+        return False, ("mesh_helpers module not available", False), None
+    try:
+        collision_obj = mesh_helpers.MeshHelpers.add_custom_collision(
+            obj, collision_type=collision_type
+        )
+        if not collision_obj:
+            raise RuntimeError("helper failed to create collision mesh")
+        _plant_words = ("tree", "plant", "bush", "shrub", "fung", "spore", "shroom",
+                        "grass", "vine", "briar", "kelp", "flower", "leaf", "stock")
+        _is_plant = (
+            str(getattr(obj, "fo4_collision_type", "")).upper() in ("TREE", "VEGETATION", "PLANT", "GRASS", "MUSHROOM")
+            or str(getattr(obj, "fo4_mesh_type", "")).upper() in ("TREE", "VEGETATION", "PLANT", "GRASS", "FLORA")
+            or bool(obj.vertex_groups.get("Wind"))
+            or any(w in obj.name.lower() for w in _plant_words)
+            or any(s.material is not None and (s.material.get("fo4_bgsm_tree")
+                   or any(w in str(s.material.get("BSLSP_Shader_Name", "")).lower() for w in _plant_words))
+                   for s in obj.material_slots)
+        )
+        if collision_obj.get("fo4_collision_used_hull_fallback") and _is_plant:
+            _ctype = collision_type if collision_type not in ('BUILDING', 'DEFAULT') else (
+                'TREE' if mesh_helpers.MeshHelpers._is_tree_like(obj) else 'VEGETATION')
+            for _c in list(obj.children):
+                if _c.get("fo4_collision"):
+                    bpy.data.objects.remove(_c, do_unlink=True)
+            collision_obj = mesh_helpers.MeshHelpers.add_collision_mesh(obj, collision_type=_ctype)
+            if not collision_obj:
+                raise RuntimeError("helper failed to create collision mesh")
+            _core = obj.get("fo4_collision_tree_core")
+            _n = obj.get("fo4_collision_pieces", 1)
+            if _core:
+                msg = (f"'{obj.name}': {_n} collision hull(s) around the trunk, thick "
+                       f"branches and roots; the leaves have no collision, like "
+                       f"vanilla trees.")
+            elif _n > 1:
+                msg = f"'{obj.name}': {_n} collision hulls, one per separate plant."
+            else:
+                msg = (f"'{obj.name}': one convex hull ({len(collision_obj.data.polygons)} "
+                       f"tris); no separate trunk or plants were found to split it.")
+            return True, (msg, False), collision_obj
+        if collision_obj.get("fo4_collision_used_hull_fallback"):
+            msg = (
+                f"'{obj.name}' is too detailed for an exact-mesh "
+                f"collision (FO4's Havok mesh-shape limit is 255 "
+                f"verts) -- fell back to a sealed convex hull, so any "
+                f"doors/windows/openings are now closed. 'Generate "
+                f"Multi-Convex Collision' will NOT reliably fix this on "
+                f"its own -- it splits by spatial position, not by "
+                f"where the openings are, so a piece can still seal one "
+                f"shut. For a real fix, either decimate '{obj.name}' "
+                f"further before running this again, or in Edit Mode "
+                f"select the geometry on each side of every opening and "
+                f"Separate by Selection into its own object first, then "
+                f"run collision generation per piece: {collision_obj.name} "
+                f"({len(collision_obj.data.polygons)} tris)"
+            )
+            return True, (msg, True), collision_obj
+        return True, (
+            f"Created exact-mesh collision: {collision_obj.name} ({len(collision_obj.data.polygons)} tris)",
+            False,
+        ), collision_obj
+    except Exception as e:
+        return False, (f"Failed to generate custom collision: {str(e)}", False), None
+
+
 class FO4_OT_GenerateCollisionMesh(Operator):
-    """Generate a collision mesh for the selected object"""
+    """Unified Stage 6 collision front door: Convex Hull, Exact Mesh, Multi-Piece Convex, Compound Hulls, From Lowest LOD, or Batch."""
     bl_idname = "fo4.generate_collision_mesh"
     bl_label = "Generate Collision Mesh"
     bl_options = {'REGISTER', 'UNDO'}
-    
+
+    method: EnumProperty(
+        name="Method",
+        items=[
+            ('CONVEX', "Convex Hull (Auto)", "Fast simplified convex hull sized to object type"),
+            ('EXACT_MESH', "Exact Mesh (Openings / Caves)", "Keep exact silhouette / doorways when under FO4's 255-vert limit"),
+            ('MULTI_CONVEX', "Multi-Piece Convex (Furniture / Foliage)", "Split disconnected/clustered geometry into multiple UCX_ pieces"),
+            ('COMPOUND', "Compound Hulls (Parts)", "Multi-part convex hulls (VHACD via trimesh if installed, or box-split)"),
+            ('LOWEST_LOD', "From Lowest LOD", "Build convex hull from existing LOD4/LOD3 mesh if present"),
+        ],
+        default='CONVEX',
+    )
     simplify_ratio: FloatProperty(
         name="Simplification",
         description="How much to simplify the collision mesh",
@@ -11423,65 +11542,170 @@ class FO4_OT_GenerateCollisionMesh(Operator):
         items=_COLLISION_TYPES,
         default='DEFAULT'
     )
-    
+    max_pieces: IntProperty(
+        name="Max Pieces",
+        description="For Multi-Piece Convex: maximum UCX_ convex pieces to generate",
+        default=8,
+        min=1,
+        max=32,
+    )
+    num_parts: IntProperty(
+        name="Compound Parts",
+        description="For Compound Hulls: maximum convex hull parts",
+        default=4,
+        min=1,
+        max=16,
+    )
+    apply_to_selected: BoolProperty(
+        name="Apply to Selected Meshes",
+        description="Generate collision for every selected mesh (respecting per-object types if checked below)",
+        default=False,
+    )
+    use_per_object_type: BoolProperty(
+        name="Use Per-Object Type (Batch)",
+        description="When running on selected meshes, use each object's fo4_collision_type when set",
+        default=True,
+    )
+    advanced_options: BoolProperty(
+        name="Advanced Options",
+        description="Show batch selection and method-specific parameters",
+        default=False,
+    )
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "method")
+        if self.method in ('CONVEX', 'EXACT_MESH', 'LOWEST_LOD'):
+            layout.prop(self, "collision_type")
+        if self.method == 'CONVEX':
+            layout.prop(self, "simplify_ratio")
+        elif self.method == 'MULTI_CONVEX':
+            layout.prop(self, "max_pieces")
+        elif self.method == 'COMPOUND':
+            layout.prop(self, "num_parts")
+
+        layout.separator(factor=0.5)
+        layout.prop(self, "advanced_options", toggle=True, icon='PREFERENCES')
+        if self.advanced_options:
+            box = layout.box()
+            box.prop(self, "apply_to_selected")
+            if self.apply_to_selected and self.method == 'CONVEX':
+                box.prop(self, "use_per_object_type")
+
     def execute(self, context):
-        if not mesh_helpers:
-            self.report({'ERROR'}, "mesh_helpers module not available")
-            return {'CANCELLED'}
+        selected_meshes = [o for o in context.selected_objects if o.type == 'MESH']
         obj = context.active_object
-
         if not obj or obj.type != 'MESH':
-            self.report({'ERROR'}, "No mesh object selected")
-            return {'CANCELLED'}
-
-        # remember the selected collision type on the source object
-        obj.fo4_collision_type = self.collision_type
-
-        # skip generation for types that don't require it
-        if self.collision_type in ('NONE', 'GRASS', 'MUSHROOM'):
-            self.report({'INFO'}, f"Collision type '{self.collision_type}' skips creation")
-            return {'FINISHED'}
-
-        try:
-            # use the helper; it duplicates, simplifies, clears materials/vertex
-            # groups, parents to source, and configures the Rigid Body for us
-            collision_obj = mesh_helpers.MeshHelpers.add_collision_mesh(
-                obj,
-                simplify_ratio=self.simplify_ratio,
-                collision_type=self.collision_type
-            )
-            if not collision_obj:
-                raise RuntimeError("helper failed to create collision mesh")
-
-            if collision_obj.get("fo4_collision_sealed_opening"):
-                # add_collision_mesh always builds a convex hull, which seals
-                # any real opening in the source shut -- the source mesh had
-                # one (a doorway, window, cave mouth), so tell the user
-                # instead of reporting a plain success on a wall they can no
-                # longer walk through.
-                self.report(
-                    {'WARNING'},
-                    f"Created collision mesh: {collision_obj.name} -- but "
-                    f"'{obj.name}' has an opening cut into it, and a convex "
-                    f"hull always seals openings shut. If that opening needs "
-                    f"to stay open in-game, use 'Custom Collision (Exact "
-                    f"Mesh)' instead.",
-                )
-                _notify(
-                    f"Collision mesh generated: {collision_obj.name} -- "
-                    f"sealed an opening in '{obj.name}', see the report",
-                    'WARNING',
-                )
+            if selected_meshes:
+                obj = selected_meshes[0]
             else:
-                self.report({'INFO'}, f"Created collision mesh: {collision_obj.name}")
-                _notify(
-                    f"Collision mesh generated: {collision_obj.name}", 'INFO'
-                )
+                self.report({'ERROR'}, "No mesh object selected")
+                return {'CANCELLED'}
+
+        if self.apply_to_selected and self.method == 'CONVEX' and selected_meshes:
+            ok, (msg, warn) = _run_batch_collision_shared(
+                selected_meshes,
+                context,
+                collision_type=self.collision_type,
+                use_per_object_type=self.use_per_object_type,
+                report_fn=self.report,
+            )
+            if not ok:
+                self.report({'ERROR'}, msg)
+                return {'CANCELLED'}
+            self.report({'WARNING'} if warn else {'INFO'}, msg)
+            _notify(msg, 'WARNING' if warn else 'INFO')
             return {'FINISHED'}
 
-        except Exception as e:
-            self.report({'ERROR'}, f"Failed to generate collision mesh: {str(e)}")
-            return {'CANCELLED'}
+        targets = selected_meshes if (self.apply_to_selected and selected_meshes) else [obj]
+
+        if self.method == 'CONVEX':
+            last_msg = ""
+            any_warn = False
+            for t in targets:
+                context.view_layer.objects.active = t
+                ok, (msg, warn), _cobj = _run_convex_collision_single(
+                    t, simplify_ratio=self.simplify_ratio, collision_type=self.collision_type
+                )
+                if not ok:
+                    self.report({'ERROR'}, msg)
+                    return {'CANCELLED'}
+                last_msg = msg
+                any_warn = any_warn or warn
+            final_msg = last_msg if len(targets) == 1 else f"Collision created for {len(targets)} mesh(es)"
+            self.report({'WARNING'} if any_warn else {'INFO'}, final_msg)
+            _notify(final_msg, 'WARNING' if any_warn else 'INFO')
+            return {'FINISHED'}
+
+        if self.method == 'EXACT_MESH':
+            last_msg = ""
+            any_warn = False
+            for t in targets:
+                context.view_layer.objects.active = t
+                ok, (msg, warn), _cobj = _run_custom_collision_single(t, collision_type=self.collision_type)
+                if not ok:
+                    self.report({'ERROR'}, msg)
+                    return {'CANCELLED'}
+                last_msg = msg
+                any_warn = any_warn or warn
+            final_msg = last_msg if len(targets) == 1 else f"Exact-mesh collision created for {len(targets)} mesh(es)"
+            self.report({'WARNING'} if any_warn else {'INFO'}, final_msg)
+            _notify(final_msg, 'WARNING' if any_warn else 'INFO')
+            return {'FINISHED'}
+
+        if self.method == 'MULTI_CONVEX':
+            last_msg = ""
+            any_warn = False
+            for t in targets:
+                context.view_layer.objects.active = t
+                ok, (msg, warn) = _run_multi_convex_collision_single(t, context, max_pieces=self.max_pieces)
+                if not ok:
+                    self.report({'ERROR'}, msg)
+                    return {'CANCELLED'}
+                last_msg = msg
+                any_warn = any_warn or warn
+            final_msg = last_msg if len(targets) == 1 else f"Multi-convex collision created for {len(targets)} mesh(es)"
+            self.report({'WARNING'} if any_warn else {'INFO'}, final_msg)
+            _notify(final_msg, 'WARNING' if any_warn else 'INFO')
+            return {'FINISHED'}
+
+        if self.method == 'COMPOUND':
+            if not mesh_helpers:
+                self.report({'ERROR'}, "mesh_helpers module unavailable")
+                return {'CANCELLED'}
+            last_msg = ""
+            for t in targets:
+                context.view_layer.objects.active = t
+                ok, msg, _ucx = mesh_helpers.MeshHelpers.add_compound_collision(t, self.num_parts)
+                if not ok:
+                    self.report({'ERROR'}, msg)
+                    return {'CANCELLED'}
+                last_msg = msg
+            final_msg = last_msg if len(targets) == 1 else f"Compound collision created for {len(targets)} mesh(es)"
+            self.report({'INFO'}, final_msg)
+            _notify(final_msg, 'INFO')
+            return {'FINISHED'}
+
+        # LOWEST_LOD
+        last_msg = ""
+        any_warn = False
+        for t in targets:
+            context.view_layer.objects.active = t
+            ok, payload, _cobj = _run_collision_from_lowest_lod_single(
+                t, context, collision_type=self.collision_type, report_fn=self.report
+            )
+            if not ok:
+                self.report({'ERROR'}, payload)
+                return {'CANCELLED'}
+            if isinstance(payload, tuple):
+                last_msg, w = payload
+                any_warn = any_warn or w
+            else:
+                last_msg = payload
+        final_msg = last_msg if len(targets) == 1 else f"Collision from LOD created for {len(targets)} mesh(es)"
+        self.report({'WARNING'} if any_warn else {'INFO'}, final_msg)
+        _notify(final_msg, 'WARNING' if any_warn else 'INFO')
+        return {'FINISHED'}
 
     def invoke(self, context, event):
         if mesh_helpers:
@@ -11492,7 +11716,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
                     getattr(obj, 'fo4_collision_type', inferred), inferred)
                 if self.simplify_ratio == 0.25:
                     self.simplify_ratio = mesh_helpers.MeshHelpers._TYPE_DEFAULT_RATIOS.get(self.collision_type, 0.25)
-        return context.window_manager.invoke_props_dialog(self)
+        return context.window_manager.invoke_props_dialog(self, width=360)
 
 
 class FO4_OT_AddCustomCollision(Operator):
@@ -11521,91 +11745,13 @@ class FO4_OT_AddCustomCollision(Operator):
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
 
-        try:
-            collision_obj = mesh_helpers.MeshHelpers.add_custom_collision(
-                obj, collision_type=self.collision_type)
-            if not collision_obj:
-                raise RuntimeError("helper failed to create collision mesh")
-            _plant_words = ("tree", "plant", "bush", "shrub", "fung", "spore", "shroom",
-                            "grass", "vine", "briar", "kelp", "flower", "leaf", "stock")
-            _is_plant = (
-                str(getattr(obj, "fo4_collision_type", "")).upper() in ("TREE", "VEGETATION", "PLANT", "GRASS", "MUSHROOM")
-                or str(getattr(obj, "fo4_mesh_type", "")).upper() in ("TREE", "VEGETATION", "PLANT", "GRASS", "FLORA")
-                or bool(obj.vertex_groups.get("Wind"))
-                or any(w in obj.name.lower() for w in _plant_words)
-                or any(s.material is not None and (s.material.get("fo4_bgsm_tree")
-                       or any(w in str(s.material.get("BSLSP_Shader_Name", "")).lower() for w in _plant_words))
-                       for s in obj.material_slots)
-            )
-            if collision_obj.get("fo4_collision_used_hull_fallback") and _is_plant:
-                # Too detailed for an exact mesh (255-vertex limit). One hull
-                # over a whole tree is an invisible wall around its leaves
-                # (Billy's one-piece tree, 2026-11-12). Vanilla trees collide
-                # with the woody parts only (fungal trees ~9 hulls along the
-                # trunk, roots and crown), so rebuild with the piece-aware
-                # helper: one hull per separate plant, and for a tree whose
-                # leaves are fused to the trunk, compact hulls around the
-                # trunk, thick limbs and root flare.
-                _ctype = self.collision_type if self.collision_type not in ('BUILDING', 'DEFAULT') else (
-                    'TREE' if mesh_helpers.MeshHelpers._is_tree_like(obj) else 'VEGETATION')
-                for _c in list(obj.children):
-                    if _c.get("fo4_collision"):
-                        bpy.data.objects.remove(_c, do_unlink=True)
-                collision_obj = mesh_helpers.MeshHelpers.add_collision_mesh(obj, collision_type=_ctype)
-                if not collision_obj:
-                    raise RuntimeError("helper failed to create collision mesh")
-                _core = obj.get("fo4_collision_tree_core")
-                _n = obj.get("fo4_collision_pieces", 1)
-                if _core:
-                    msg = (f"'{obj.name}': {_n} collision hull(s) around the trunk, thick "
-                           f"branches and roots; the leaves have no collision, like "
-                           f"vanilla trees.")
-                elif _n > 1:
-                    msg = f"'{obj.name}': {_n} collision hulls, one per separate plant."
-                else:
-                    msg = (f"'{obj.name}': one convex hull ({len(collision_obj.data.polygons)} "
-                           f"tris); no separate trunk or plants were found to split it.")
-                self.report({'INFO'}, msg)
-                _notify(msg, 'INFO')
-            elif collision_obj.get("fo4_collision_used_hull_fallback"):
-                # The exact-mesh shape couldn't be decimated under FO4's
-                # hard 255-vertex Havok mesh-shape limit, so the helper
-                # silently sealed it into a convex hull instead -- exactly
-                # what this button exists to avoid. Report a warning
-                # (not a plain success) so the user knows why doors/
-                # windows/openings just vanished, and knows a better tool
-                # exists for this case.
-                self.report(
-                    {'WARNING'},
-                    f"'{obj.name}' is too detailed for an exact-mesh "
-                    f"collision (FO4's Havok mesh-shape limit is 255 "
-                    f"verts) -- fell back to a sealed convex hull, so any "
-                    f"doors/windows/openings are now closed. 'Generate "
-                    f"Multi-Convex Collision' will NOT reliably fix this on "
-                    f"its own -- it splits by spatial position, not by "
-                    f"where the openings are, so a piece can still seal one "
-                    f"shut. For a real fix, either decimate '{obj.name}' "
-                    f"further before running this again, or in Edit Mode "
-                    f"select the geometry on each side of every opening and "
-                    f"Separate by Selection into its own object first, then "
-                    f"run collision generation per piece: {collision_obj.name} "
-                    f"({len(collision_obj.data.polygons)} tris)",
-                )
-                _notify(
-                    f"Custom collision for {obj.name} fell back to a "
-                    f"convex hull (too detailed for exact-mesh) -- see "
-                    f"the report for details",
-                    'WARNING',
-                )
-            else:
-                self.report({'INFO'},
-                    f"Created exact-mesh collision: {collision_obj.name} "
-                    f"({len(collision_obj.data.polygons)} tris)")
-                _notify(f"Custom collision generated: {collision_obj.name}", 'INFO')
-            return {'FINISHED'}
-        except Exception as e:
-            self.report({'ERROR'}, f"Failed to generate custom collision: {str(e)}")
+        ok, (msg, warn), _cobj = _run_custom_collision_single(obj, collision_type=self.collision_type)
+        if not ok:
+            self.report({'ERROR'}, msg)
             return {'CANCELLED'}
+        self.report({'WARNING'} if warn else {'INFO'}, msg)
+        _notify(msg, 'WARNING' if warn else 'INFO')
+        return {'FINISHED'}
 
     def invoke(self, context, event):
         if mesh_helpers:
@@ -17531,6 +17677,92 @@ def _kdtree_decompose(obj, max_pieces: int, min_verts_per_cell: int = 4) -> list
     return [set(idx for idx, _ in cluster) for cluster in clusters if cluster]
 
 
+def _run_multi_convex_collision_single(obj, context, max_pieces=8):
+    """Shared multi-piece convex collision generator."""
+    ucx_single = f"UCX_{obj.name}"
+    ucx_prefix = f"UCX_{obj.name}_"
+    for child in list(obj.children):
+        if child.get("fo4_collision") or child.name == ucx_single or \
+                child.name.startswith(ucx_prefix):
+            bpy.data.objects.remove(child, do_unlink=True)
+
+    all_loops = _find_boundary_loops(obj.data)
+    hole_loops = []
+    if len(all_loops) > 1:
+        outer = max(all_loops, key=len)
+        hole_loops = [l for l in all_loops if l is not outer]
+
+    islands = _find_islands(obj.data)
+    if len(islands) == 1 and max_pieces > 1:
+        islands = _kdtree_decompose(obj, max_pieces)
+
+    if len(islands) > max_pieces:
+        islands = sorted(islands, key=len, reverse=True)[:max_pieces]
+
+    created = []
+    sealed_holes = 0
+    collection = (
+        obj.users_collection[0] if obj.users_collection
+        else context.scene.collection
+    )
+
+    for idx, vert_indices in enumerate(islands):
+        if not vert_indices:
+            continue
+        piece_name = f"UCX_{obj.name}_{idx:02d}"
+        piece = _build_convex_piece(obj.data, vert_indices, piece_name)
+        if piece is None:
+            continue
+
+        if hole_loops and any(loop <= vert_indices for loop in hole_loops):
+            sealed_holes += 1
+
+        mesh_helpers.MeshHelpers._parent_in_object_space(piece, obj)
+        collection.objects.link(piece)
+
+        try:
+            bpy.ops.object.select_all(action='DESELECT')
+            piece.select_set(True)
+            context.view_layer.objects.active = piece
+            bpy.ops.rigidbody.object_add()
+            piece.rigid_body.type = 'PASSIVE'
+            piece.rigid_body.collision_shape = 'CONVEX_HULL'
+            piece.rigid_body.mass = 0.0
+            piece.rigid_body.friction = 0.8
+            piece.rigid_body.restitution = 0.1
+        except Exception:
+            pass
+
+        created.append(piece)
+
+    bpy.ops.object.select_all(action='DESELECT')
+    context.view_layer.objects.active = obj
+    obj.select_set(True)
+
+    if not created:
+        return False, (f"Failed to generate any convex pieces for '{obj.name}'", False)
+
+    msg = (
+        f"Generated {len(created)} UCX_ convex piece(s) for '{obj.name}' "
+        f"(from {len(islands)} island(s))"
+    )
+    if sealed_holes:
+        warn_msg = (
+            f"{msg} -- but {sealed_holes} of {len(created)} piece(s) fully "
+            f"enclose an opening's rim and will seal it shut (a convex "
+            f"hull can't leave a hole it fully contains open). This "
+            f"decomposition splits by spatial position, not by where "
+            f"'{obj.name}''s doorways/windows actually are. For a "
+            f"reliable fix, in Edit Mode select the geometry on each "
+            f"side of the opening and Separate by Selection into its "
+            f"own object before running this again -- or use 'Custom "
+            f"Collision (Exact Mesh)' if the source is under the 255-vert "
+            f"Havok mesh-shape limit."
+        )
+        return True, (warn_msg, True)
+    return True, (msg, False)
+
+
 class FO4_OT_GenerateMultiConvexCollision(Operator):
     """Decompose the active mesh into multiple UCX_ convex collision pieces.
 
@@ -17570,133 +17802,21 @@ class FO4_OT_GenerateMultiConvexCollision(Operator):
     )
 
     def execute(self, context):
-        import bmesh as _bm
-
         obj = context.active_object
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "Active object must be a mesh")
             return {'CANCELLED'}
 
-        # Remove any existing UCX_ children (single-piece and multi-piece)
-        ucx_single = f"UCX_{obj.name}"
-        ucx_prefix = f"UCX_{obj.name}_"
-        for child in list(obj.children):
-            if child.get("fo4_collision") or child.name == ucx_single or \
-                    child.name.startswith(ucx_prefix):
-                bpy.data.objects.remove(child, do_unlink=True)
-
-        # Detect real openings up front so a piece that ends up sealing one
-        # can be caught and reported, instead of this operator claiming a
-        # plain success on a building whose doorway/window just vanished.
-        # A boundary loop (a connected chain of edges with 0-1 linked faces)
-        # is just the mesh's own open edge when there's only one of them --
-        # not a hole. A *second* loop is a real opening cut into an
-        # otherwise-continuous surface (see _find_boundary_loops). Any final
-        # piece whose vertex set fully contains one of those hole loops WILL
-        # seal it shut: a convex hull of a closed ring of points is that
-        # ring's filled interior, by definition -- there's no way for a
-        # single convex piece to keep a hole it fully encloses open.
-        all_loops = _find_boundary_loops(obj.data)
-        hole_loops = []
-        if len(all_loops) > 1:
-            outer = max(all_loops, key=len)
-            hole_loops = [l for l in all_loops if l is not outer]
-
-        # Find disconnected islands
-        islands = _find_islands(obj.data)
-
-        # For single-island meshes, recursively split by vertex position
-        # (see _kdtree_decompose's docstring for why a fixed bounding-box
-        # grid produced one oversized hull on sparse/organic clusters).
-        # NOTE: this split is purely spatial (median vertex position) with
-        # no awareness of hole_loops above -- for a single continuous wall
-        # with a doorway cut into it, the split boundary generally will NOT
-        # line up with the doorway's rim, so a hull piece on either side can
-        # easily end up containing the whole rim and sealing it anyway. The
-        # per-piece check below after building pieces is what actually
-        # catches this, rather than this operator silently assuming the
-        # split solved it.
-        if len(islands) == 1 and self.max_pieces > 1:
-            islands = _kdtree_decompose(obj, self.max_pieces)
-
-        # Cap at max_pieces (keep largest islands)
-        if len(islands) > self.max_pieces:
-            islands = sorted(islands, key=len, reverse=True)[:self.max_pieces]
-
-        created = []
-        sealed_holes = 0
-        collection = (
-            obj.users_collection[0] if obj.users_collection
-            else context.scene.collection
-        )
-
-        for idx, vert_indices in enumerate(islands):
-            if not vert_indices:
-                continue
-            piece_name = f"UCX_{obj.name}_{idx:02d}"
-            piece = _build_convex_piece(obj.data, vert_indices, piece_name)
-            if piece is None:
-                continue
-
-            if hole_loops and any(loop <= vert_indices for loop in hole_loops):
-                sealed_holes += 1
-
-            # The piece is built from obj.data (obj's local space): sit it
-            # exactly on obj, whatever transforms obj's parents carry.
-            mesh_helpers.MeshHelpers._parent_in_object_space(piece, obj)
-            collection.objects.link(piece)
-
-            # Configure rigid body
-            try:
-                bpy.ops.object.select_all(action='DESELECT')
-                piece.select_set(True)
-                context.view_layer.objects.active = piece
-                bpy.ops.rigidbody.object_add()
-                piece.rigid_body.type = 'PASSIVE'
-                piece.rigid_body.collision_shape = 'CONVEX_HULL'
-                piece.rigid_body.mass = 0.0
-                piece.rigid_body.friction = 0.8
-                piece.rigid_body.restitution = 0.1
-            except Exception:
-                pass
-
-            created.append(piece)
-
-        # Restore selection
-        bpy.ops.object.select_all(action='DESELECT')
-        context.view_layer.objects.active = obj
-        obj.select_set(True)
-
-        if not created:
-            self.report({'ERROR'}, f"Failed to generate any convex pieces for '{obj.name}'")
+        ok, (msg, warn) = _run_multi_convex_collision_single(obj, context, max_pieces=self.max_pieces)
+        if not ok:
+            self.report({'ERROR'}, msg)
             return {'CANCELLED'}
-
-        msg = (
-            f"Generated {len(created)} UCX_ convex piece(s) for '{obj.name}' "
-            f"(from {len(islands)} island(s))"
+        self.report({'WARNING'} if warn else {'INFO'}, msg)
+        _notify(
+            (f"Multi-convex collision for {obj.name}: piece(s) sealed an opening -- see the report for details"
+             if warn else msg),
+            'WARNING' if warn else 'INFO',
         )
-        if sealed_holes:
-            self.report(
-                {'WARNING'},
-                f"{msg} -- but {sealed_holes} of {len(created)} piece(s) fully "
-                f"enclose an opening's rim and will seal it shut (a convex "
-                f"hull can't leave a hole it fully contains open). This "
-                f"decomposition splits by spatial position, not by where "
-                f"'{obj.name}''s doorways/windows actually are. For a "
-                f"reliable fix, in Edit Mode select the geometry on each "
-                f"side of the opening and Separate by Selection into its "
-                f"own object before running this again -- or use 'Custom "
-                f"Collision (Exact Mesh)' if the source is under the 255-vert "
-                f"Havok mesh-shape limit.",
-            )
-            _notify(
-                f"Multi-convex collision for {obj.name}: {sealed_holes} "
-                f"piece(s) sealed an opening -- see the report for details",
-                'WARNING',
-            )
-        else:
-            self.report({'INFO'}, msg)
-            _notify(msg, 'INFO')
         return {'FINISHED'}
 
     def invoke(self, context, event):

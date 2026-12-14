@@ -992,22 +992,12 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             row.operator("fo4.validate_export", text="Validate Before Export", icon='CHECKMARK')
             box.separator()
 
-            # ── Collision ───────────────────────────────────────────────
+            # ── Collision (handled in 6. Collision) ─────────────────────
             box.label(text="Collision", icon='MESH_ICOSPHERE')
-            if has_mesh:
-                box.prop(obj, "fo4_collision_type", text="Type")
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.set_collision_type", text="Change Type", icon='PRESET')
-            row = box.row()
-            row.enabled = has_mesh and getattr(obj, 'fo4_collision_type', 'DEFAULT') not in ('NONE', 'GRASS', 'MUSHROOM')
-            row.operator("fo4.generate_collision_mesh", text="Generate Collision", icon='MESH_DATA')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.add_custom_collision", text="Custom Collision (Exact Mesh)", icon='OUTLINER_OB_MESH')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.export_mesh_with_collision", text="Generate + Export NIF", icon='EXPORT')
+            sub_col = box.column(align=True)
+            sub_col.scale_y = 0.75
+            sub_col.label(text="Use 6. Collision → Generate Collision —", icon='INFO')
+            sub_col.label(text="supports Convex, Exact Mesh, Multi-Piece, Compound & Batch.", icon='BLANK1')
             box.separator()
 
             # ── LOD Meshes ─────────────────────────────────────────────
@@ -1281,20 +1271,9 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
 
             col_box = layout.box()
             col_box.label(text="Collision", icon='MESH_ICOSPHERE')
-            if has_mesh:
-                col_box.prop(obj, "fo4_collision_type", text="Type")
-            row = col_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.set_collision_type", text="Change Type", icon='PRESET')
-            row = col_box.row()
-            row.enabled = has_mesh and getattr(obj, 'fo4_collision_type', 'DEFAULT') not in ('NONE', 'GRASS', 'MUSHROOM')
-            row.operator("fo4.generate_collision_mesh", text="Generate Collision", icon='MESH_DATA')
-            row = col_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.add_custom_collision", text="Custom Collision (Exact Mesh)", icon='OUTLINER_OB_MESH')
-            row = col_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.export_mesh_with_collision", text="Generate + Export NIF", icon='EXPORT')
+            sub_col = col_box.column(align=True)
+            sub_col.scale_y = 0.75
+            sub_col.label(text="Use 6. Collision → Generate Collision.", icon='INFO')
 
             # LOD generation lives in exactly one place in this addon -- see
             # the matching comment in the `unified` branch above for why
@@ -3595,44 +3574,16 @@ class FO4_PT_AutomationQuickPanel(_FO4SubPanel):
         row.enabled = bool(obj and obj.type == 'MESH')
         row.operator("fo4.auto_fix_issues", text="Auto-Fix Common Issues", icon='TOOL_SETTINGS')
 
-        # Collision mesh
+        # Collision mesh (handled in 6. Collision)
         box = layout.box()
         box.label(text="Collision Mesh", icon='MESH_ICOSPHERE')
-        if obj and obj.type == 'MESH':
-            box.prop(obj, "fo4_collision_type", text="Type")
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.set_collision_type", text="Change Type", icon='PRESET')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        op = row.operator("fo4.set_collision_type", text="Change Type (Selected)", icon='PRESET')
-        if op is not None:
-            op.apply_to_all = True
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH' and getattr(obj, 'fo4_collision_type', 'DEFAULT') not in ('NONE','GRASS','MUSHROOM'))
-        row.operator("fo4.generate_collision_mesh", text="Generate Collision", icon='MESH_DATA')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.add_custom_collision", text="Custom Collision (Exact Mesh)", icon='OUTLINER_OB_MESH')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.export_mesh_with_collision", text="Generate + Export NIF", icon='EXPORT')
-
-        # Multi-piece convex collision
-        mc_box = layout.box()
-        mc_box.label(text="Multi-Piece Convex Collision", icon='MESH_ICOSPHERE')
-        mc_col = mc_box.column(align=True)
-        mc_col.scale_y = 0.8
-        mc_col.label(text="One convex hull per mesh island (V-HACD-style)", icon='INFO')
-        mc_col.label(text="Names pieces UCX_Name_00, UCX_Name_01 …", icon='BLANK1')
-        mc_row = mc_box.row(align=True)
+        sub_c = box.column(align=True)
+        sub_c.scale_y = 0.75
+        sub_c.label(text="Use 6. Collision → Generate Collision for all collision modes.", icon='INFO')
+        mc_row = box.row(align=True)
         mc_row.enabled = bool(obj and obj.type == 'MESH')
-        mc_row.scale_y = 1.2
-        mc_row.operator(
-            "fo4.generate_multi_convex_collision",
-            text="Generate Multi-Piece Collision",
-            icon='MESH_ICOSPHERE',
-        )
+        mc_row.operator("fo4.generate_collision_mesh", text="Generate Collision", icon='MOD_PHYSICS')
+        mc_row.operator("fo4.generate_multi_convex_collision", text="Multi-Piece", icon='MESH_ICOSPHERE')
 
         # Navmesh validation
         nav_box = layout.box()
