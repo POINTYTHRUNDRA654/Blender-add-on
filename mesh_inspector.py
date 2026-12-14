@@ -429,8 +429,17 @@ def _face_cutout(obj, flags):
         return None
 
 
-def inspect_mesh(obj, *, details=True):
-    """Inspect an object-mode mesh in world space. Wind only needs geometry."""
+def _ledger(obj, geometry, source, triangles=None):
+    try:
+        from . import case_ledger
+        case_ledger.record(obj, geometry, source=source, triangles=triangles)
+    except Exception:
+        pass
+
+
+def inspect_mesh(obj, *, details=True, source="inspector"):
+    """Inspect an object-mode mesh in world space. Wind only needs geometry.
+    Every run is written to the local case ledger (case_ledger.py, 2026-12-14)."""
     mesh = obj.data
     flags, texture_info = _material_info(obj, details)
     geometry = inspect_geometry([obj.matrix_world @ v.co for v in mesh.vertices],
@@ -438,6 +447,7 @@ def inspect_mesh(obj, *, details=True):
                                 [p.material_index for p in mesh.polygons], flags,
                                 face_cutout=_face_cutout(obj, flags))
     if not details:
+        _ledger(obj, geometry, source)
         return geometry
     from .fo4_scale import FO4_UNIT_SCALE_INV
     from .fo4 import FO4_MAX_TRIS_PER_MESH, FO4_MAX_VERTS_PER_MESH
@@ -459,6 +469,7 @@ def inspect_mesh(obj, *, details=True):
         alphas = [entry.color[channel] for entry in va.data]
         alpha_range = min(alphas), max(alphas)
     tris = sum(max(0, p.loop_total - 2) for p in mesh.polygons)
+    _ledger(obj, geometry, source, tris)
     return MeshInspection(geometry, uv, tuple(t for _, t in texture_info), attributes,
                           obj.vertex_groups.get("Wind") is not None, alpha_range, scale,
                           tris, len(mesh.vertices),

@@ -529,6 +529,12 @@ def register():
             print(f"  Workflow layout: {_n_moved} panels placed in process order" + (f" (not found: {', '.join(_missing)})" if _missing else ""))
         except Exception as _e:
             print(f"\u26a0 Workflow layout skipped: {_e}")
+    _cl = _try_import("case_ledger")   # local case ledger + Save Case Report (2026-12-14)
+    if _cl is not None:
+        try:
+            _cl.register()
+        except Exception as _e:
+            print(f"\u26a0 Case ledger skipped: {_e}")
 
     for module in _PHASE1_MODULES:
         try:
@@ -842,6 +848,9 @@ def unregister():
         _wl = _try_import("workflow_layout")
         if _wl is not None:
             _wl.unregister()
+        _cl = _try_import("case_ledger")
+        if _cl is not None:
+            _cl.unregister()
     except Exception:
         pass
     print("Mossy Industries blender addon unregistered")

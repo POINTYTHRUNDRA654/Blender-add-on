@@ -3233,6 +3233,13 @@ class FO4_OT_InspectMesh(Operator):
         g = r.geometry
         layout = self.layout
         layout.label(text=f"{g.body_type.value}  •  {g.confidence:.0%} evidence score", icon='MESH_DATA')
+        try:
+            from .case_ledger import is_flagged
+            if is_flagged(g.body_type.value, g.confidence):
+                layout.label(text="New kind of mesh - not covered by a dedicated case yet (logged; Save Case Report "
+                                  "in 2. Inspect & Check)", icon='QUESTION')
+        except Exception:
+            pass
         box = layout.box()
         box.label(text=f"{r.triangles:,} triangles  •  {r.vertices:,} vertices  •  {len(g.patches):,} patches")
         if r.exceeds_shape_budget:
