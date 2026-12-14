@@ -406,8 +406,10 @@ class FO4_OT_ValidateUVForExport(Operator):
 
     auto_fix_flipped: BoolProperty(
         name="Auto-fix Flipped Islands",
-        description="Automatically mirror-flip any islands with inverted winding",
-        default=True,
+        description="Automatically mirror-flip any islands with inverted winding (mirrored UVs are often "
+                    "intentional, e.g. symmetrical limbs: flipping them moves the texture)",
+        # 2026-12-14 (every-button test): a VALIDATE flipped UV islands by default. Opt-in now.
+        default=False,
     )
 
     def execute(self, context):

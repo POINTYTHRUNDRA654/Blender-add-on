@@ -812,6 +812,10 @@ class FO4_OT_ApplySurfaceBreakup(Operator):
                 touched += 1
 
         context.scene.fo4_surface_breakup_status = f"Surface breakup applied to {touched} material(s)"
+        if not touched:  # 2026-12-14: 0 materials is not a success (NIF-imported materials use the FO4 MTS group, no Principled BSDF)
+            context.scene.fo4_surface_breakup_status += " - nothing changed: no Principled BSDF material found (PyNifly/FO4 materials are not supported by this tool yet)"
+            self.report({"WARNING"}, context.scene.fo4_surface_breakup_status)
+            return {"CANCELLED"}
         self.report({"INFO"}, context.scene.fo4_surface_breakup_status)
         return {"FINISHED"}
 
@@ -882,6 +886,10 @@ class FO4_OT_ApplyContactRealism(Operator):
                 modified += 1
 
         context.scene.fo4_contact_realism_status = f"Contact realism pass updated {modified} material(s)"
+        if not modified:  # 2026-12-14: 0 materials is not a success (NIF-imported materials use the FO4 MTS group, no Principled BSDF)
+            context.scene.fo4_contact_realism_status += " - nothing changed: no Principled BSDF material found (PyNifly/FO4 materials are not supported by this tool yet)"
+            self.report({"WARNING"}, context.scene.fo4_contact_realism_status)
+            return {"CANCELLED"}
         self.report({"INFO"}, context.scene.fo4_contact_realism_status)
         return {"FINISHED"}
 
@@ -995,6 +1003,10 @@ class FO4_OT_ApplyEdgeRealismToolkit(Operator):
                 modified += 1
 
         context.scene.fo4_edge_realism_status = f"Edge realism ({self.preset}) applied to {modified} material(s)"
+        if not modified:  # 2026-12-14: 0 materials is not a success (NIF-imported materials use the FO4 MTS group, no Principled BSDF)
+            context.scene.fo4_edge_realism_status += " - nothing changed: no Principled BSDF material found (PyNifly/FO4 materials are not supported by this tool yet)"
+            self.report({"WARNING"}, context.scene.fo4_edge_realism_status)
+            return {"CANCELLED"}
         self.report({"INFO"}, context.scene.fo4_edge_realism_status)
         return {"FINISHED"}
 
@@ -1117,6 +1129,10 @@ class FO4_OT_ApplyDecalLayering(Operator):
                 modified += 1
 
         scene.fo4_decal_status = f"Decal layering ({self.blend_preset}) applied to {modified} material(s)"
+        if not modified:  # 2026-12-14: 0 materials is not a success (NIF-imported materials use the FO4 MTS group, no Principled BSDF)
+            scene.fo4_decal_status += " - nothing changed: no Principled BSDF material found (PyNifly/FO4 materials are not supported by this tool yet)"
+            self.report({"WARNING"}, scene.fo4_decal_status)
+            return {"CANCELLED"}
         self.report({"INFO"}, scene.fo4_decal_status)
         return {"FINISHED"}
 

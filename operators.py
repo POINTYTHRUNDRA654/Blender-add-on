@@ -1367,8 +1367,14 @@ class FO4_OT_CleanImportedArmature(Operator):
         # Also find armature modifiers
         arm_mods = [m for m in obj.modifiers if m.type == 'ARMATURE']
 
-        # Clear parent keeping transforms
-        if obj.parent:
+        # 2026-12-14 (every-button test): with no armature this used to clear ANY parent (e.g. a NIF's ROOT empty)
+        # and still report "Malformed armature removed". Now it only acts on an armature and says so otherwise.
+        if not bad_armatures and not arm_mods:
+            self.report({'INFO'}, f"'{obj.name}' has no armature parent or Armature modifier - nothing to remove.")
+            return {'CANCELLED'}
+
+        # Clear the ARMATURE parent keeping transforms (other parents are left alone)
+        if bad_armatures:
             bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
 
         # Remove armature modifiers
@@ -3390,7 +3396,8 @@ class FO4_OT_ScanWindReadiness(Operator):
             "mesh.  Armature conflicts and uniform Wind groups are only "
             "reported, never auto-deleted."
         ),
-        default=True,
+        # 2026-12-14 (every-button test): a SCAN applied transforms and moved origins by default. Opt-in now.
+        default=False,
     )
 
     def execute(self, context):
@@ -17070,8 +17077,11 @@ class FO4_OT_ValidateNavMesh(Operator):
 
     tag_on_pass: BoolProperty(
         name="Tag as NavMesh on Pass",
-        description="Mark the object as a navmesh in the viewport when validation passes",
-        default=True,
+        description="Mark the object as a navmesh in the viewport when validation passes "
+                    "(renames it NavMesh_..., wireframe, green)",
+        # 2026-12-14 (every-button test): was True, so validating ANY mesh (a plant) renamed it NavMesh_... and made it
+        # wireframe. A check must not edit; tagging is now opt-in.
+        default=False,
     )
 
     def execute(self, context):
