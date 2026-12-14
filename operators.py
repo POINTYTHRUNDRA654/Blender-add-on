@@ -4218,10 +4218,8 @@ def _leaf_card_keep_material(mat, threshold, texture_path):
 
     prev_threshold = mat.alpha_threshold
     mat.blend_method = 'CLIP'
-    try:
-        mat.shadow_method = 'CLIP'  # removed in Blender 4.2+ (EEVEE Next)
-    except AttributeError:
-        pass
+    if hasattr(mat, "shadow_method"):  # removed in Blender 4.2+ (EEVEE Next)
+        mat.shadow_method = 'CLIP'
     mat.alpha_threshold = threshold
     mat.use_backface_culling = False
 
@@ -4552,10 +4550,8 @@ class FO4_OT_SetupLeafCard(Operator):
         mat = bpy.data.materials.get(mat_name) or bpy.data.materials.new(mat_name)
         mat.use_nodes = True
         mat.blend_method  = 'CLIP'
-        try:
-            mat.shadow_method = 'CLIP'  # removed in Blender 4.2+ (EEVEE Next)
-        except AttributeError:
-            pass
+        if hasattr(mat, "shadow_method"):  # removed in Blender 4.2+ (EEVEE Next)
+            mat.shadow_method = 'CLIP'
         mat.alpha_threshold = self.alpha_threshold
         mat.use_backface_culling = False  # leaves visible from both sides
 

@@ -72,12 +72,25 @@ def _uses_texture_alpha(material: bpy.types.Material) -> bool:
 
 
 def _set_enum_if_possible(owner, key: str, value: str) -> None:
-    if not hasattr(owner, key):
+    prop = owner.bl_rna.properties.get(key) if hasattr(owner, "bl_rna") else None
+    if prop is None or not hasattr(owner, key):
         return
-    try:
-        setattr(owner, key, value)
-    except Exception:
-        pass
+    if prop.type == 'ENUM':
+        items = prop.enum_items
+        if value in items:
+            setattr(owner, key, value)
+            return
+        match = next(
+            (it.identifier for it in items
+             if it.identifier.lower() == value.lower()
+             or it.name.lower() == value.lower()
+             or it.identifier.endswith(f" - {value}")),
+            None,
+        )
+        if match is not None:
+            setattr(owner, key, match)
+        return
+    setattr(owner, key, value)
 
 
 def _ensure_world_background(scene, color, strength):

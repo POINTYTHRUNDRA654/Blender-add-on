@@ -647,16 +647,12 @@ class MeshHelpers:
 
         before_faces = len(bm.faces)
 
-        # Merge nearby vertices (UV-aware to avoid seam collapse)
+        # Merge nearby vertices (UV-aware to avoid seam collapse on Blender versions that support use_uvs)
         uv_layer = bm.loops.layers.uv.active
         remove_kwargs = {'verts': bm.verts, 'dist': threshold}
-        if preserve_uvs and uv_layer is not None:
+        if preserve_uvs and uv_layer is not None and "use_uvs=" in (getattr(bmesh.ops.remove_doubles, "__doc__", "") or ""):
             remove_kwargs['use_uvs'] = True
-        try:
-            bmesh.ops.remove_doubles(bm, **remove_kwargs)
-        except TypeError:
-            remove_kwargs.pop('use_uvs', None)
-            bmesh.ops.remove_doubles(bm, **remove_kwargs)
+        bmesh.ops.remove_doubles(bm, **remove_kwargs)
 
         # Limited Dissolve — collapses coplanar interior edges with zero vertex
         # movement.  Silhouette and UV boundaries are untouched.
@@ -919,8 +915,9 @@ class MeshHelpers:
                 if 'FINISHED' not in _qf_res:
                     # a refusal returns CANCELLED without raising and leaves
                     # the mesh as it was, which the size check alone accepted
-                    raise RuntimeError(f"QuadriFlow returned {_qf_res} ({_before} faces unchanged)")
-                if _acceptable(len(obj.data.polygons)) and len(obj.data.polygons) <= target_faces * 4:
+                    print(f"[FO4 Retopo] '{obj.name}': QuadriFlow returned {_qf_res} ({_before} faces unchanged); trying the next method")
+                    _restore_original()
+                elif _acceptable(len(obj.data.polygons)) and len(obj.data.polygons) <= target_faces * 4:
                     remesh_ok = True
                     print(f"[FO4 Retopo] '{obj.name}': QuadriFlow -> {len(obj.data.polygons)} faces")
                 else:

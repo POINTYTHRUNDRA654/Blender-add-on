@@ -577,6 +577,23 @@ def bake_glow_map_sequence(obj, output_dir: str,
     baked = []
 
     # Set up bake target image
+    idx = obj.active_material_index
+    if not (0 <= idx < len(obj.material_slots)):
+        idx = 0
+    mat = obj.material_slots[idx].material if obj.material_slots else None
+    if not mat or not getattr(mat, 'use_nodes', False) or not mat.node_tree:
+        print(f"[FO4 Glow] '{obj.name}' has no node-based material to bake")
+        return []
+
+    scene = bpy.context.scene
+    valid_engines = {e.identifier for e in scene.render.bl_rna.properties['engine'].enum_items}
+    prev_engine = scene.render.engine
+    if prev_engine != 'CYCLES':
+        if 'CYCLES' not in valid_engines:
+            print("[FO4 Glow] Baking glow sequence requires Cycles render engine (not registered in this Blender session)")
+            return []
+        scene.render.engine = 'CYCLES'
+
     img = bpy.data.images.new(
         obj.name + "_glow_bake",
         width=resolution, height=resolution,
@@ -584,14 +601,6 @@ def bake_glow_map_sequence(obj, output_dir: str,
     )
     img.filepath_raw = os.path.join(output_dir, f"{_pu_safe(obj.name)}_glow_f0001.png")
     img.file_format  = 'PNG'
-
-    # Add image texture node to material for baking target
-    idx = obj.active_material_index
-    if not (0 <= idx < len(obj.material_slots)):
-        idx = 0
-    mat = obj.material_slots[idx].material if obj.material_slots else None
-    if not mat:
-        return []
 
     bake_node = mat.node_tree.nodes.new('ShaderNodeTexImage')
     bake_node.image = img
@@ -601,30 +610,33 @@ def bake_glow_map_sequence(obj, output_dir: str,
     bake_node.select = True
     mat.node_tree.nodes.active = bake_node
 
-    scene = bpy.context.scene
     original_frame = scene.frame_current
 
-    for frame in range(frame_start, frame_end + 1):
-        scene.frame_set(frame)
-        frame_path = os.path.join(output_dir,
-                                   f"{obj.name}_glow_f{frame:04d}.png")
-        img.filepath_raw = frame_path
+    try:
+        for frame in range(frame_start, frame_end + 1):
+            scene.frame_set(frame)
+            frame_path = os.path.join(output_dir,
+                                       f"{_pu_safe(obj.name)}_glow_f{frame:04d}.png")
+            img.filepath_raw = frame_path
 
-        try:
-            bpy.context.view_layer.objects.active = obj
-            obj.select_set(True)
-            bpy.ops.object.bake(
-                type='EMIT',
-                use_clear=True,
-                margin=4,
-            )
-            img.save()
-            baked.append(frame_path)
-            print(f"[FO4 Glow] Baked frame {frame}: {os.path.basename(frame_path)}")
-        except Exception as exc:
-            print(f"[FO4 Glow] Bake frame {frame} failed: {exc}")
-
-    scene.frame_set(original_frame)
+            try:
+                bpy.context.view_layer.objects.active = obj
+                obj.select_set(True)
+                bpy.ops.object.bake(
+                    type='EMIT',
+                    use_clear=True,
+                    margin=4,
+                )
+                img.save()
+                baked.append(frame_path)
+                print(f"[FO4 Glow] Baked frame {frame}: {os.path.basename(frame_path)}")
+            except Exception as exc:
+                print(f"[FO4 Glow] Bake frame {frame} failed: {exc}")
+                break
+    finally:
+        scene.frame_set(original_frame)
+        if scene.render.engine != prev_engine:
+            scene.render.engine = prev_engine
 
     # Convert to DDS if texconv available
     try:
@@ -1004,9 +1016,9 @@ class FO4_OT_BakeGlowSequence(bpy.types.Operator):
 
         if baked:
             self.report({'INFO'}, f"Baked {len(baked)} frames to: {out}")
-        else:
-            self.report({'WARNING'}, "No frames baked — check System Console")
-        return {'FINISHED'}
+            return {'FINISHED'}
+        self.report({'WARNING'}, "No frames baked — Cycles render engine and a node-based glow material are required")
+        return {'CANCELLED'}
 
 
 _CLASSES = [

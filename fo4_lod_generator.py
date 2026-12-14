@@ -1966,17 +1966,17 @@ def generate_billboard_lod(source_obj, billboard_name: str, tex_size: int = 512)
             _lo.rotation_euler = _to_center.to_track_quat('-Z', 'Y').to_euler()
             bake_lights.append(_lo)
 
+        _valid_engines = {e.identifier for e in scene.render.bl_rna.properties['engine'].enum_items}
         for _engine in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE', 'CYCLES'):
-            try:
+            if _engine in _valid_engines:
                 scene.render.engine = _engine
                 break
-            except Exception:
-                continue
         scene.render.film_transparent = True
         scene.render.resolution_x = tex_size
         scene.render.resolution_y = tex_size
 
-        out_path = os.path.join(tempfile.gettempdir(), f"{billboard_name}_billboard.png")
+        _safe_bb = "".join(c if c not in '<>:"/\\|?*' else '_' for c in billboard_name)
+        out_path = os.path.join(tempfile.gettempdir(), f"{_safe_bb}_billboard.png")
         scene.render.filepath = out_path
         scene.render.image_settings.file_format = 'PNG'
         scene.render.image_settings.color_mode = 'RGBA'
@@ -2011,10 +2011,8 @@ def generate_billboard_lod(source_obj, billboard_name: str, tex_size: int = 512)
         mat = bpy.data.materials.new(f"{billboard_name}_Mat")
         mat.use_nodes = True
         mat.blend_method = 'CLIP'
-        try:
-            mat.shadow_method = 'CLIP'
-        except AttributeError:
-            pass  # removed in some Blender versions
+        if hasattr(mat, "shadow_method"):
+            mat.shadow_method = 'CLIP'  # removed in Blender 4.2+ (EEVEE Next)
         mat.use_backface_culling = False
         nodes = mat.node_tree.nodes
         links = mat.node_tree.links

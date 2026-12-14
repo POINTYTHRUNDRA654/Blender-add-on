@@ -172,9 +172,9 @@ class AdvancedMeshHelpers:
         # Use try/except because bpy.ops proxies make hasattr() unreliable -
         # it returns True for any attribute, even unregistered operators.
         verts_before = _live_vert_count()
-        try:
+        if 'merge_by_distance' in dir(bpy.ops.mesh):
             result = bpy.ops.mesh.merge_by_distance(threshold=0.0001)
-        except AttributeError:
+        else:
             result = bpy.ops.mesh.remove_doubles(threshold=0.0001)
         merged = verts_before - _live_vert_count()
         if 'FINISHED' in result and merged > 0:

@@ -375,11 +375,39 @@ class WorkflowTemplate:
         template = templates[template_id]
         steps = template['steps']
         
+        def _configured_data_dir():
+            try:
+                from . import preferences as _prefs_mod
+                _p = _prefs_mod.get_preferences()
+                _gd = (getattr(_p, "fo4_game_data_path", "") or "") if _p else ""
+            except Exception:
+                _gd = ""
+            if not _gd:
+                _gd = getattr(context.scene, "fo4_game_data_path", "") or ""
+            return bpy.path.abspath(_gd).strip() if _gd else ""
+
         success_count = 0
+        skipped_notes = []
         for step in steps:
             operator_id = step['operator']
-            params = step.get('params', {})
-            
+            params = dict(step.get('params', {}))
+
+            if operator_id == 'fo4.smart_material_setup' and not params.get('texture_directory'):
+                _gd = _configured_data_dir()
+                _tex = os.path.join(_gd, "Textures") if _gd else ""
+                if _tex and os.path.isdir(_tex):
+                    params['texture_directory'] = _tex
+                else:
+                    skipped_notes.append("smart_material_setup (no texture directory configured)")
+                    continue
+            if operator_id == 'fo4.batch_export_meshes' and not params.get('directory'):
+                _gd = _configured_data_dir()
+                if _gd:
+                    params['directory'] = os.path.join(_gd, "Meshes") + os.sep
+                else:
+                    skipped_notes.append("batch_export_meshes (no export directory or FO4 Data Folder configured)")
+                    continue
+
             try:
                 parts = operator_id.split('.')
                 if len(parts) == 2:
@@ -404,7 +432,10 @@ class WorkflowTemplate:
             except Exception as e:
                 print(f"Error in template step {operator_id}: {e}")
         
-        return success_count > 0, f"Executed {success_count}/{len(steps)} steps"
+        msg = f"Executed {success_count}/{len(steps)} steps"
+        if skipped_notes:
+            msg += f" (skipped: {', '.join(skipped_notes)})"
+        return success_count > 0, msg
 
 def register():
     """Register automation system classes"""

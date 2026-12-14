@@ -74,12 +74,10 @@ def _compositor_tree(scene, create=False):
 def _compositor_output(tree, name):
     """Image output node: Composite (Blender <= 4.x) or Group Output with an
     Image socket (Blender 5.x, where CompositorNodeComposite was removed)."""
-    try:
+    if hasattr(bpy.types, "CompositorNodeComposite"):
         node = tree.nodes.new("CompositorNodeComposite")
         node.name = name
         return node, node.inputs["Image"]
-    except RuntimeError:
-        pass
     if not any(getattr(s, "in_out", "") == "OUTPUT" and s.name == "Image"
                for s in tree.interface.items_tree):
         tree.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
@@ -142,18 +140,13 @@ def _gauss_blur(blur, scene, rel):
 
 def _new_mix_rgb(nodes, name, blend_type='MIX'):
     """Create a colour-mix compositor node compatible with Blender 3.x–5.x."""
-    n = None
-    # Blender <= 4.x: CompositorNodeMixRGB (or CompositorNodeMix in some 4.x);
-    # Blender 5.x: both are gone and the compositor uses the shared ShaderNodeMix
-    # (same socket layout as CompositorNodeMix, which _mix_in/_mix_out expect).
-    for node_type in ('CompositorNodeMixRGB', 'CompositorNodeMix', 'ShaderNodeMix'):
-        try:
-            n = nodes.new(node_type)
-            break
-        except Exception:
-            continue
-    if n is None:
+    node_type = next(
+        (t for t in ('CompositorNodeMixRGB', 'CompositorNodeMix', 'ShaderNodeMix') if hasattr(bpy.types, t)),
+        None,
+    )
+    if node_type is None:
         raise RuntimeError("No colour-mix node type available in this Blender version")
+    n = nodes.new(node_type)
     if hasattr(n, 'data_type'):
         n.data_type = 'RGBA'
     n.name = name

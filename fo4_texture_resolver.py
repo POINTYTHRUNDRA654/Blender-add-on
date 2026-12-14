@@ -253,10 +253,8 @@ def _apply(obj, tex_map, alpha_cutout=False, mat=None):
                     mat.blend_method = 'CLIP'
                 except Exception:
                     pass
-                try:
-                    mat.shadow_method = 'CLIP'  # removed in Blender 4.2+ (EEVEE Next)
-                except Exception:
-                    pass
+                if hasattr(mat, "shadow_method"):  # removed in Blender 4.2+ (EEVEE Next)
+                    mat.shadow_method = 'CLIP'
                 try:
                     mat.alpha_threshold = 0.5
                     mat.use_backface_culling = False

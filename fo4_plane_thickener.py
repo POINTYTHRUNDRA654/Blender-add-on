@@ -119,9 +119,9 @@ def _apply_cross_card(context, obj, card_count: int):
     # Merge overlapping vertices at the centre seam
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-    try:
+    if 'merge_by_distance' in dir(bpy.ops.mesh):
         bpy.ops.mesh.merge_by_distance(threshold=0.0001)
-    except AttributeError:
+    else:
         bpy.ops.mesh.remove_doubles(threshold=0.0001)
     bpy.ops.object.mode_set(mode='OBJECT')
 

@@ -1020,13 +1020,9 @@ class ExportHelpers:
                     _bm.from_mesh(obj.data)
                     _uv_layer = _bm.loops.layers.uv.active
                     _kwargs = {'verts': _bm.verts, 'dist': _threshold}
-                    if _preserve_uvs and _uv_layer is not None:
+                    if _preserve_uvs and _uv_layer is not None and "use_uvs=" in (getattr(_bmesh_dd.ops.remove_doubles, "__doc__", "") or ""):
                         _kwargs['use_uvs'] = True
-                    try:
-                        _bmesh_dd.ops.remove_doubles(_bm, **_kwargs)
-                    except TypeError:
-                        _kwargs.pop('use_uvs', None)
-                        _bmesh_dd.ops.remove_doubles(_bm, **_kwargs)
+                    _bmesh_dd.ops.remove_doubles(_bm, **_kwargs)
                     _bm.normal_update()
                     _bm.to_mesh(obj.data)
                     _bm.free()
@@ -1133,12 +1129,11 @@ class ExportHelpers:
 
         # 4. Auto Smooth ---------------------------------------------------------
         #    Ensures exported tangent vectors are coherent with mesh normals.
-        #    The attribute was removed in Blender 4.x; skip silently.
-        try:
+        #    The attribute was removed in Blender 4.x; skip cleanly.
+        if hasattr(obj.data, "use_auto_smooth"):
             obj.data.use_auto_smooth = True
-            obj.data.auto_smooth_angle = 3.14159265358979  # 180° – smooth all
-        except AttributeError:
-            pass
+            if hasattr(obj.data, "auto_smooth_angle"):
+                obj.data.auto_smooth_angle = 3.14159265358979  # 180° – smooth all
 
         return added_modifiers
     

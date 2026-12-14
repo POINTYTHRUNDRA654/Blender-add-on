@@ -3775,10 +3775,8 @@ def create_plane_from_image(image_path: str, name: str = "", height: float = 2.0
     mat = bpy.data.materials.new(f"{base_name}_Mat")
     mat.use_nodes = True
     mat.blend_method = 'CLIP'
-    try:
-        mat.shadow_method = 'CLIP'  # removed in Blender 4.2+ (EEVEE Next)
-    except AttributeError:
-        pass
+    if hasattr(mat, "shadow_method"):  # removed in Blender 4.2+ (EEVEE Next)
+        mat.shadow_method = 'CLIP'
     mat.use_backface_culling = False
     nodes = mat.node_tree.nodes
     links = mat.node_tree.links
