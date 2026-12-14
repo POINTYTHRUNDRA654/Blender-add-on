@@ -1620,6 +1620,9 @@ def push_blender_context(obj=None) -> bool:
     return _post_blender_context(payload) if payload is not None else False
 
 
+_bridge_down_until = 0.0   # monotonic time before which context pushes are skipped (Mossy bridge not answering)
+
+
 def _post_blender_context(payload: bytes) -> bool:
     """Send a payload built by _build_blender_context. Touches no Blender data, so it is safe on a
     background thread (added 2026-11-23, see _depsgraph_handler)."""
@@ -1773,6 +1776,10 @@ def _depsgraph_handler(scene, depsgraph) -> None:
     now = time.monotonic()
     if now - _last_context_push < _PUSH_THROTTLE_SECONDS:
         return
+    # 2026-12-14: Mossy not running -> back off 60 s after a failed push instead of rebuilding and re-posting the
+    # scene every throttle period (most add-on users do not run Mossy).
+    if now < _bridge_down_until:
+        return
     _last_context_push = now
 
     try:
@@ -1798,10 +1805,12 @@ def _depsgraph_handler(scene, depsgraph) -> None:
         return
 
     def _bg_push():
+        global _bridge_down_until
         try:
-            _post_blender_context(payload)
+            if not _post_blender_context(payload):
+                _bridge_down_until = time.monotonic() + 60.0
         except Exception:
-            pass
+            _bridge_down_until = time.monotonic() + 60.0
 
     threading.Thread(target=_bg_push, daemon=True,
                      name="MossyContextPush").start()
