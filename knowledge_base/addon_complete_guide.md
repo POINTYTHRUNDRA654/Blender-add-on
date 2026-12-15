@@ -7,6 +7,8 @@ stages 1–9 in order and skip the stages your asset does not need. Use
 **10. Game Data (Plugin, NPC, Quest, World)** for plugin work and
 **Setup, Tools & Help** for installers and support.
 
+Each stage opens with its main buttons. Below them, **All tools** holds that stage's detailed panels (in the order the work is done), and **More tools** holds rarely used buttons. Setup, Tools & Help keeps its panels directly under it. Where this guide says *Panel > Button*, the panel is inside the stage's All tools section. Buttons that did the same job are now one button with a choice (a dropdown or a mode option); the old button names still work in F3 search and scripts.
+
 | Stage | Main buttons |
 |---|---|
 | 1. Get a Mesh (Import / Generate) | Game Assets & Library > Import Asset. Use Blender's File > Import for other mesh formats. |
