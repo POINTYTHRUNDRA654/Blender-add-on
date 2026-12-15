@@ -8,6 +8,29 @@
 
 ---
 
+## What's new in 5.7
+
+The **Fallout 4** sidebar follows the order you build an asset. **Inspect Mesh**
+identifies solid bodies and leaf cards so automatic wind can fit the plant.
+Smart Decimate's **Keep Texture** rebakes from the saved original on each run.
+Collision, export, LODs, material setup and texture upscaling each have one main
+button with options. **Save Case Report** saves flagged mesh cases for bug reports.
+Mossy is optional.
+
+1. **Get a Mesh (Import / Generate)** — import or create your mesh.
+2. **Inspect & Check** — see what kind of mesh you have and what needs work.
+3. **Clean, Shape & Reduce** — repair, reshape or reduce it.
+4. **UV & Textures** — unwrap, bake, load or upscale textures.
+5. **Materials & Effects** — set up shaders, foliage and glow.
+6. **Collision** — build and check physics shapes.
+7. **Wind, Rig & Animation** — add plant wind, bones or animation.
+8. **LOD** — make simpler meshes for distance.
+9. **Export & Package** — check your asset and write the NIF or mod folder.
+10. **Game Data (Plugin, NPC, Quest, World)** — work on game records.
+
+Use **Setup, Tools & Help** for installers and diagnostics. In **Fallout 4
+Tutorial**, click **Start Tutorial** and choose **5.7 Workflow**.
+
 ## 🏢 About Mossy Industries
 
 **Mossy Industries** develops professional, privacy-first tools for game modders and developers. Our mission is to provide powerful, FREE software that respects user privacy by keeping all processing local.
@@ -151,35 +174,21 @@ All core features work perfectly without Mossy - it's only needed for the option
 1. **Enable the add-on** (see Installation above)
 2. Press `N` in the 3D Viewport to open the sidebar
 3. Navigate to the **Fallout 4** tab
-4. Click **"Start Tutorial"** for a guided introduction
+4. Open **Fallout 4 Tutorial**, click **Start Tutorial** and choose **5.7 Workflow**
 
-### **Main Panels**
+### Typical workflow
 
-| Panel | Location | Purpose |
-|-------|----------|---------|
-| **Main Panel** | N-panel → Fallout 4 | Core tools, export, quick actions |
-| **Setup & Status** | N-panel → Fallout 4 | Dependency checks, environment setup |
-| **Settings** | N-panel → Fallout 4 | All configuration options |
-| **Asset Browser** | N-panel → Fallout 4 | Preset library, materials |
-
-### **Typical Workflow**
-
-1. **Model your asset** in Blender
-2. **Validate mesh**: Use the Advisor for AI-powered checks
-3. **Apply materials**: Browse preset materials or create custom
-4. **Generate collision**: Automatic UCX_ collision meshes
-5. **Export to NIF**: One-click export with validation
-6. **Test in-game**: Import to Creation Kit / FO4Edit
-
----
+Open **Fallout 4 Tutorial > Show Detailed Setup Guide** for help installing local
+tools. Then follow stages 1–9. Use **Check Before Export** before writing your
+NIF, and open the result in the Creation Kit to check it.
 
 ## 🔧 Dependencies
 
-### **Core Dependencies** (Auto-installed)
+### **Core Dependencies** (Install from Setup & Status)
 - `trimesh` - 3D mesh processing
 - `pypdf` - Documentation parsing
 
-### **Optional AI Dependencies** (Mossy handles these)
+### **Optional AI Dependencies**
 When using Mossy for AI features, Mossy provides PyTorch and all AI models:
 - PyTorch (provided by Mossy)
 - RigNet, Shape-E, Point-E (provided by Mossy)
