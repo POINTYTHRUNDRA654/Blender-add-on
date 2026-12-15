@@ -899,10 +899,8 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         preset_box = layout.box()
         preset_box.label(text="Smart Presets", icon='PRESET')
         preset_box.label(text="Load FO4 game mesh as a starting point:", icon='INFO')
-        row = preset_box.row(align=True)
-        row.operator("fo4.create_weapon_preset", text="Weapon", icon='MOUSE_LMB')
-        row.operator("fo4.create_armor_preset", text="Armor", icon='MATCLOTH')
-        row.operator("fo4.create_prop_preset", text="Prop", icon='OBJECT_DATAMODE')
+        preset_box.operator_menu_enum("fo4.create_mesh_from_game_assets", "asset_type",
+                                      text="Create Mesh from FO4 Assets", icon='ADD')
 
     @staticmethod
     def _draw_asset_paths_box(layout, has_mesh, scene, context):

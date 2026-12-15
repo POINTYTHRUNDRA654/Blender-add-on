@@ -49,6 +49,11 @@ stages 1–9 in order and skip the stages your asset does not need. Use
 - **Prepare Wind (Inspector Auto / All Modes)** keeps a solid 3D plant's base still and increases
   sway toward its tip. On a solid body with cards, the body stays still
   and the cards flutter. Cards-only plants use leaf-card wind.
+- In **NPCs & Creatures**, **Create Procedural Skeleton** offers Carnivorous
+  Plant, Tentacle, Quadruped and Flora (Preview Only).
+- In **Mesh Helpers**, **Create Mesh from FO4 Assets** offers weapon,
+  armor, prop and vegetation presets along with the original item,
+  clutter and workshop object lists.
 - **Generate FO4 LOD Meshes** makes distance meshes. Use **Merge Selected
   Into One Model** for pieces of a single asset, or leave it off to get
   one set per mesh. Texture choices are **Original Textures, Shrunk

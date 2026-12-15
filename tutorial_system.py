@@ -225,7 +225,7 @@ def create_vegetation_tutorial():
               "If the plant needs collision, check the solid body. For a cluster try “Multi-Piece Convex (Furniture / Foliage)”.",
               button="Generate Collision"),
         _step("Create or scatter plants", 7,
-              "Use “Create Vegetation” for a base tree, shrub or grass. Edit its details and proportions. "
+              "Use “Create Mesh from FO4 Assets” → “Vegetation Preset” for a base tree, shrub or grass. Edit its details and proportions. "
               "Use “Scatter Vegetation” and set count and radius. For a cluster use “Combine Selected”. "
               "Use “Optimize for FPS” to reduce geometry. Return to “Inspect Mesh” for any new mesh you make here.",
               "Vegetation & Landscaping"),
@@ -251,7 +251,7 @@ def create_creature_rig_tutorial():
         TutorialStep(
             "Build a starting armature",
             "Open “NPCs & Creatures” under “10. Game Data (Plugin, NPC, Quest, World)”. "
-            "Use “Flora Skeleton (Preview Only)”, “Tentacle Skeleton” or “Quadruped Skeleton” as a starting skeleton. "
+            "Use “Create Procedural Skeleton” and select “Flora (Preview Only)”, “Tentacle” or “Quadruped” as a starting skeleton. "
             "Rename or add bones to match the creature. "
             "Creature bones don't need the 'NPC ' prefix biped bones require — name them for the anatomy "
             "(e.g. Stem, Jaw_Upper, Tendril_L).",

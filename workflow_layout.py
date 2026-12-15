@@ -198,6 +198,13 @@ MORE_TOOLS_MENUS = {
 _FRONT = "a mode of its stage front door (parity-checked in the 12-14 stage merges)"
 # Registered buttons that deliberately have no button of their own, with the reason (2026-12-15).
 NOT_DRAWN = {
+    **{op: "a mode of Create Mesh from FO4 Assets" for op in (
+        "fo4.create_weapon_preset", "fo4.create_armor_preset", "fo4.create_prop_preset",
+        "fo4.create_vegetation_preset", "fo4.create_weapon_item", "fo4.create_armor_item",
+        "fo4.create_misc_item", "fo4.create_clutter_object", "fo4.create_workshop_object")},
+    **{op: "a mode of Create Procedural Skeleton" for op in (
+        "fo4.build_carnivorous_plant_rig", "fo4.build_tentacle_rig",
+        "fo4.build_quadruped_rig", "fo4.build_flora_rig")},
     **{op: "a mode of Copy PyNifly Export Settings by Type" for op in (
         "fo4.copy_pynif_settings", "fo4.copy_pynif_rigged_settings", "fo4.copy_pynif_lod_settings")},
     **{op: "a mode of Save PyNifly Export Preset by Type" for op in (

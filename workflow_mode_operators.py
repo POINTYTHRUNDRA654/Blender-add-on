@@ -1,6 +1,6 @@
 """Shared entry points that keep the original operators and their settings available."""
 import bpy
-from bpy.props import EnumProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy.types import Operator
 
 
@@ -8,7 +8,7 @@ class _ModeOperator:
     def _target(self):
         return self._targets[getattr(self, self._mode_property)]
 
-    def _dispatch(self, call_context):
+    def _dispatch(self, call_context, **kwargs):
         operator = getattr(bpy.ops.fo4, self._target())
         if not operator.poll():
             self.report({'ERROR'}, "This option is unavailable in the current context")
@@ -16,7 +16,7 @@ class _ModeOperator:
         # An invoked legacy tool owns its file selector or dialog. The selector
         # operator itself has no modal handler to keep running.
         try:
-            result = operator(call_context)
+            result = operator(call_context, **kwargs)
         except RuntimeError as error:
             self.report({'ERROR'}, str(error).strip())
             return {'CANCELLED'}
@@ -207,6 +207,102 @@ class FO4_OT_ExportNifPipeline(_ModeOperator, Operator):
     }
 
 
+class FO4_OT_CreateMeshFromGameAssets(_ModeOperator, Operator):
+    """Choose a starting mesh or item from Fallout 4 game files."""
+
+    bl_idname = "fo4.create_mesh_from_game_assets"
+    bl_label = "Create Mesh from FO4 Assets"
+
+    asset_type: EnumProperty(
+        name="Asset Type",
+        items=[
+            ('WEAPON_PRESET', "Weapon Preset", "Import a weapon base mesh and auto-apply its textures"),
+            ('ARMOR_PRESET', "Armor Preset", "Import an armor base mesh and auto-apply its textures"),
+            ('PROP_PRESET', "Prop Preset", "Import a prop base mesh and auto-apply its textures"),
+            ('VEGETATION', "Vegetation Preset", "Import a tree, shrub or grass base mesh and its textures"),
+            ('WEAPON_ITEM', "Weapon Item", "Import a mesh from the weapon item list"),
+            ('ARMOR_ITEM', "Armor Item", "Import a mesh from the armor item list"),
+            ('MISC_ITEM', "Misc Item", "Import a mesh from the misc item list"),
+            ('CLUTTER', "Clutter", "Import a clutter or decoration mesh"),
+            ('WORKSHOP', "Workshop Object", "Import a workshop object such as a bed or workbench"),
+        ],
+        default='WEAPON_PRESET',
+    )
+    _mode_property = "asset_type"
+    _targets = {
+        'WEAPON_PRESET': 'create_weapon_preset',
+        'ARMOR_PRESET': 'create_armor_preset',
+        'PROP_PRESET': 'create_prop_preset',
+        'VEGETATION': 'create_vegetation_preset',
+        'WEAPON_ITEM': 'create_weapon_item',
+        'ARMOR_ITEM': 'create_armor_item',
+        'MISC_ITEM': 'create_misc_item',
+        'CLUTTER': 'create_clutter_object',
+        'WORKSHOP': 'create_workshop_object',
+    }
+
+
+class FO4_OT_CreateProceduralSkeleton(_ModeOperator, Operator):
+    """Build a procedural armature with the settings for its skeleton type."""
+
+    bl_idname = "fo4.create_procedural_skeleton"
+    bl_label = "Create Procedural Skeleton"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    skeleton_type: EnumProperty(
+        name="Skeleton Type",
+        items=[
+            ('CARNIVOROUS', "Carnivorous Plant", "Build a creature rig with jaws, leaves, and optional tendrils"),
+            ('TENTACLE', "Tentacle", "Build an articulated tentacle"),
+            ('QUADRUPED', "Quadruped", "Build a four-legged creature skeleton"),
+            ('FLORA', "Flora (Preview Only)", "Build a preview armature for ordinary foliage"),
+        ],
+        default='CARNIVOROUS',
+    )
+    name: StringProperty(name="Skeleton Name", description="Leave blank to use the chosen type's default name")
+    stem_height: FloatProperty(name="Stem Height (FO4 units)", default=60.0, min=10.0, max=300.0)
+    leaf_count: IntProperty(name="Leaf Bones per Side", default=3, min=1, max=6)
+    include_tendrils: BoolProperty(name="Include Ground Tendrils", default=True)
+    segments: IntProperty(name="Segments", default=8, min=3, max=20)
+    seg_length: FloatProperty(name="Segment Length (FO4 units)", default=8.0, min=2.0)
+    body_length: FloatProperty(name="Body Length (FO4 units)", default=80.0, min=20.0)
+    leg_height: FloatProperty(name="Leg Height (FO4 units)", default=40.0, min=10.0)
+    height: FloatProperty(name="Height (FO4 units)", default=40.0, min=5.0, max=200.0)
+    branch_count: IntProperty(name="Branch Count", default=3, min=1, max=8)
+
+    _mode_property = "skeleton_type"
+    _targets = {
+        'CARNIVOROUS': 'build_carnivorous_plant_rig',
+        'TENTACLE': 'build_tentacle_rig',
+        'QUADRUPED': 'build_quadruped_rig',
+        'FLORA': 'build_flora_rig',
+    }
+    _settings = {
+        'CARNIVOROUS': ("stem_height", "leaf_count", "include_tendrils"),
+        'TENTACLE': ("segments", "seg_length"),
+        'QUADRUPED': ("body_length", "leg_height"),
+        'FLORA': ("height", "branch_count"),
+    }
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "skeleton_type")
+        layout.prop(self, "name")
+        for setting in self._settings[self.skeleton_type]:
+            layout.prop(self, setting)
+        if self.skeleton_type == 'FLORA':
+            layout.label(text="Remove the preview armature before exporting the vegetation NIF.", icon='INFO')
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        settings = {key: getattr(self, key) for key in self._settings[self.skeleton_type]}
+        if self.name:
+            settings["name"] = self.name
+        return self._dispatch('EXEC_DEFAULT', **settings)
+
+
 _CLASSES = (
     FO4_OT_ChooseGameAssetsPath,
     FO4_OT_BrowseGameAssetSource,
@@ -215,6 +311,8 @@ _CLASSES = (
     FO4_OT_CopyPyNifExportProfile,
     FO4_OT_SavePyNifExportProfile,
     FO4_OT_ExportNifPipeline,
+    FO4_OT_CreateMeshFromGameAssets,
+    FO4_OT_CreateProceduralSkeleton,
 )
 
 

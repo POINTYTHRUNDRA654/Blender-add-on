@@ -96,7 +96,7 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         # Create vegetation
         box = layout.box()
         box.label(text="Create Vegetation", icon='OUTLINER_OB_FORCE_FIELD')
-        box.operator("fo4.create_vegetation_preset", text="Create Vegetation", icon='ADD')
+        box.label(text="Mesh Helpers → Create Mesh from FO4 Assets → Vegetation Preset.", icon='INFO')
 
         # Scatter vegetation
         box = layout.box()
@@ -317,11 +317,7 @@ class FO4_PT_NPCPanel(_FO4SubPanel):
         # so the feature was effectively unreachable for a normal user.
         box = layout.box()
         box.label(text="Build Custom Rig (Procedural)", icon='BONE_DATA')
-        col = box.column(align=True)
-        col.operator("fo4.build_carnivorous_plant_rig", text="Carnivorous Plant Skeleton")
-        col.operator("fo4.build_tentacle_rig", text="Tentacle Skeleton")
-        col.operator("fo4.build_quadruped_rig", text="Quadruped Skeleton")
-        col.operator("fo4.build_flora_rig", text="Flora Skeleton (Preview Only)")
+        box.operator("fo4.create_procedural_skeleton", icon='BONE_DATA')
         box.separator()
         box.operator("fo4.auto_rig_organic_mesh", text="Auto-Rig Selected Mesh", icon='OUTLINER_OB_ARMATURE')
 
@@ -370,7 +366,7 @@ class FO4_PT_WorldBuildingPanel(_FO4SubPanel):
         # Workshop objects
         box = layout.box()
         box.label(text="Workshop/Settlement", icon='TOOL_SETTINGS')
-        box.operator("fo4.create_workshop_object", text="Create Workshop Object", icon='ADD')
+        box.label(text="Mesh Helpers → Create Mesh from FO4 Assets → Workshop Object.", icon='INFO')
 
         # Navigation (consolidated in 10. Game Data → NavMesh)
         box = layout.box()
@@ -407,31 +403,9 @@ class FO4_PT_ItemCreationPanel(_FO4SubPanel):
     def draw(self, context):
         layout = self.layout
 
-        # Weapons
-        box = layout.box()
-        box.label(text="Weapons", icon='MOD_ARMATURE')
-        box.operator("fo4.create_weapon_item", text="Create Weapon", icon='ADD')
-
-        # Armor
-        box = layout.box()
-        box.label(text="Armor", icon='MESH_UVSPHERE')
-        box.operator("fo4.create_armor_item", text="Create Armor", icon='ADD')
-        box.operator("fo4.create_power_armor_piece", text="Create Power Armor", icon='ADD')
-
-        # Consumables
-        box = layout.box()
-        box.label(text="Consumables", icon='FORCE_LENNARDJONES')
-        box.operator("fo4.create_consumable", text="Create Consumable", icon='ADD')
-
-        # Misc items
-        box = layout.box()
-        box.label(text="Misc Items", icon='OBJECT_DATA')
-        box.operator("fo4.create_misc_item", text="Create Misc Item", icon='ADD')
-
-        # Clutter
-        box = layout.box()
-        box.label(text="Clutter/Decoration", icon='PROP_OFF')
-        box.operator("fo4.create_clutter_object", text="Create Clutter", icon='ADD')
+        layout.label(text="Find base item meshes in Mesh Helpers → Create Mesh from FO4 Assets.", icon='INFO')
+        layout.operator("fo4.create_power_armor_piece", text="Create Power Armor", icon='ADD')
+        layout.operator("fo4.create_consumable", text="Create Consumable", icon='ADD')
 
         # Info
         info_box = layout.box()
