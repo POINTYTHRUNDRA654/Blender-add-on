@@ -1765,10 +1765,54 @@ class MeshHelpers:
         return any(w in t for w in words)
 
     @staticmethod
-    def _raw_islands(cobj):
+    def _loose_solid_count(obj, max_pieces=8, min_chunk=0.5):
+        """Auto collision, separate solid pieces (Claude 2026-12-14, Billy's GSFungusbowl03 3-hull collision): number of
+        loose pieces when the mesh is 2..max_pieces pieces that are ALL closed solids (no open edges) and chunky
+        (shortest box side >= min_chunk x longest, world space); else 0. Measured on the proven cases: bowl03 3 pieces,
+        closed, 0.87-0.89 -> yes; Spore06 side shoots (45, thin 0.11-0.29), Spore7 (54), GSFungs01 mushrooms (12),
+        Bush04 (open), spore11 (open), one-piece stalks and trees -> no."""
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bm.transform(obj.matrix_world)
+        size = max(obj.dimensions) if obj.dimensions else 1.0
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=max(size * 1e-4, 1e-6))
+        bm.verts.ensure_lookup_table()
+        seen, count = set(), 0
+        try:
+            for v in bm.verts:
+                if v.index in seen or not v.link_edges:
+                    continue
+                stack, comp, closed = [v], [], True
+                seen.add(v.index)
+                while stack:
+                    x = stack.pop()
+                    comp.append(x.co.copy())
+                    for e in x.link_edges:
+                        if e.is_boundary or e.is_wire:
+                            closed = False
+                        nxt = e.other_vert(x)
+                        if nxt.index not in seen:
+                            seen.add(nxt.index)
+                            stack.append(nxt)
+                if len(comp) < 4:
+                    continue
+                ext = [max(c[i] for c in comp) - min(c[i] for c in comp) for i in range(3)]
+                if not closed or max(ext) <= 0 or min(ext) < min_chunk * max(ext):
+                    return 0
+                count += 1
+                if count > max_pieces:
+                    return 0
+        finally:
+            bm.free()
+        return count if count >= 2 else 0
+
+    @staticmethod
+    def _raw_islands(cobj, face_ids=None):
         """Vertex positions of each separate (welded) piece of *cobj*'s mesh, pieces under 4 vertices dropped."""
         bm = bmesh.new()
         bm.from_mesh(cobj.data)
+        if face_ids is not None:
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in face_ids], context='FACES')
         size = max(cobj.dimensions) if cobj.dimensions else 1.0
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=max(size * 1e-4, 1e-6))
         bm.verts.ensure_lookup_table()
@@ -2154,7 +2198,66 @@ class MeshHelpers:
         return pieces
 
     @staticmethod
-    def add_collision_mesh(obj, simplify_ratio: float = None, collision_type: str = 'DEFAULT'):
+    def _auto_collision_points(obj, collision_obj, geometry, compound_parts):
+        """Pick hull inputs on the collision copy after rotation and scale are baked."""
+        import numpy as np
+
+        from .export_helpers import ExportHelpers
+        from .mesh_inspector import BodyType
+
+        # The modeled blades in the 5.6.1 stalk case read as SOLID_3D.
+        # Keep its fitted stalk and blade roots ahead of the loose-piece rule.
+        if geometry.body_type == BodyType.SOLID_3D:
+            stalk = MeshHelpers._stalk_leaf_points(collision_obj)
+            if stalk:
+                return stalk, "Stalk and blade-root hulls (leaf ends open)"
+
+        body_only = geometry.body_type == BodyType.SOLID_WITH_CARDS
+        islands = MeshHelpers._raw_islands(
+            collision_obj, face_ids=geometry.body_faces if body_only else None)
+        if body_only or len(islands) > 1:
+            pieces = [p for p in islands if np.linalg.matrix_rank(np.asarray(p) - p[0]) == 3]
+            if not pieces:
+                raise ValueError("The inspected body has no volumetric piece to hull")
+            method = "Body-only convex hulls (cards excluded)" if body_only else "One convex hull per loose piece"
+            return pieces, method
+
+        # At 512 game units in bounding diameter, the sampled collidable
+        # vanilla plants start favoring concave meshes over single hulls.
+        # Approximate those shapes with overlapping FO4 convex parts.
+        scale = obj.get("fo4_unit_scale")
+        if not scale:
+            scale = (1.0 if obj.get("fo4_source_nif")
+                     else ExportHelpers._infer_fo4_scale_for_untagged(obj) or 1.0)
+        low, high = map(Vector, geometry.bounds)
+        center = (low + high) * 0.5
+        diameter = 2 * max(((obj.matrix_world @ v.co) - center).length
+                           for v in obj.data.vertices) * scale
+        if diameter >= 512 and compound_parts > 1:
+            coords = [v.co.copy() for v in collision_obj.data.vertices]
+            ranges = [(min(v[i] for v in coords), max(v[i] for v in coords)) for i in range(3)]
+            axis = max(range(3), key=lambda i: ranges[i][1] - ranges[i][0])
+            edges = [(coords[a], coords[b]) for a, b in (e.vertices for e in collision_obj.data.edges)]
+            start, end = ranges[axis]
+            step = (end - start) / compound_parts
+            pieces = []
+            for i in range(compound_parts):
+                lower, upper = start + (i - 0.02) * step, start + (i + 1.02) * step
+                points = [v for v in coords if lower <= v[axis] <= upper]
+                # Include crossings so even coarse geometry reaches each boundary.
+                for a, b in edges:
+                    for cut in (lower, upper):
+                        if min(a[axis], b[axis]) < cut < max(a[axis], b[axis]):
+                            points.append(a.lerp(b, (cut - a[axis]) / (b[axis] - a[axis])))
+                if points and np.linalg.matrix_rank(np.asarray(points) - tuple(points[0])) == 3:
+                    pieces.append(points)
+            if len(pieces) > 1:
+                return pieces, "Compound convex hulls"
+        return None, "Convex Hull"
+
+    @staticmethod
+    def add_collision_mesh(obj, simplify_ratio: float = None, collision_type: str = 'DEFAULT',
+                           *, auto_geometry=None, auto_compound_parts=4, auto_loose_solids=False):
         """Add a collision mesh for *obj* and return the new object.
 
         ``collision_type`` is one of ``MeshHelpers.COLLISION_TYPES``; meshes marked
@@ -2282,6 +2385,30 @@ class MeshHelpers:
         # collision object stays co-located with the source.
         bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
 
+        # Auto collision, body with leaf cards (Claude 2026-12-14 review of Codex's draft): drop the CARD faces from the
+        # collision copy, then run every proven shape rule below on the body that is left (mushroom clumps, loose
+        # pieces, stalk + blades, tree core...). Codex's per-island draft gave 371 hulls on GSFungusStock02; the old
+        # Convex Hull path wrapped the leaves in one hull.
+        _auto_tag = None
+        if auto_geometry is not None:
+            from .mesh_inspector import BodyType as _BT
+            if auto_geometry.body_type == _BT.SOLID_WITH_CARDS and auto_geometry.card_faces:
+                _bm = bmesh.new()
+                _bm.from_mesh(collision_obj.data)
+                _bm.faces.ensure_lookup_table()
+                _cards = [_bm.faces[i] for i in auto_geometry.card_faces if i < len(_bm.faces)]
+                bmesh.ops.delete(_bm, geom=_cards, context='FACES')
+                _loose = [v for v in _bm.verts if not v.link_faces]
+                bmesh.ops.delete(_bm, geom=_loose, context='VERTS')
+                _bm.to_mesh(collision_obj.data)
+                _bm.free()
+                collision_obj.data.update()
+                _auto_tag = "Body-only convex hulls (cards excluded) + existing shape rules"
+            # from here on: the proven path, on the body-only copy. Exception (Claude 2026-12-14): the Auto
+            # loose-solid-pieces case (_loose_solid_count, chosen by the operator) keeps one hull per piece.
+            if not (auto_loose_solids and auto_geometry.body_type == _BT.SOLID_3D):
+                auto_geometry = None
+
         # A mesh made of separate pieces (several plants merged into one
         # object) gets one hull per clump, not one hull around all of them.
         # Each extra piece is its own UCX_<name>_NN child; the exporter gives
@@ -2291,6 +2418,19 @@ class MeshHelpers:
             _loc = collision_obj.matrix_world.translation
             piece_points = [[(p[0] - _loc.x, p[1] - _loc.y, p[2] - _loc.z) for p in pc] for pc in _skin_pieces]
             obj["fo4_collision_pieces"] = len(piece_points)
+        elif auto_geometry is not None:
+            try:
+                piece_points, auto_method = MeshHelpers._auto_collision_points(
+                    obj, collision_obj, auto_geometry, auto_compound_parts)
+                _auto_tag = _auto_tag or auto_method
+            except Exception:
+                failed_mesh = collision_obj.data
+                bpy.data.objects.remove(collision_obj, do_unlink=True)
+                if failed_mesh.users == 0:
+                    bpy.data.meshes.remove(failed_mesh)
+                bpy.context.view_layer.objects.active = obj
+                obj.select_set(True)
+                raise
         else:
             try:
                 piece_points = MeshHelpers._collision_piece_points(collision_obj)
@@ -2303,7 +2443,7 @@ class MeshHelpers:
         # by the strict stalk + blades shape check in _stalk_leaf_points; every other mesh keeps the
         # result it had before.
         _stalk_leaves = False
-        if not _skin_pieces:
+        if auto_geometry is None and not _skin_pieces:
             try:
                 _sl = MeshHelpers._stalk_leaf_points(collision_obj)
                 if _sl:
@@ -2319,7 +2459,8 @@ class MeshHelpers:
         # trees use mesh collision for the same reason, which PyNifly cannot
         # write safely (empty search tree crashes the Creation Kit).
         # (skipped for the stalk + blades case above: "Spore" names count as mushroom-like, 2026-12-10)
-        if not _skin_pieces and not _stalk_leaves and MeshHelpers._is_mushroom_like(obj):
+        if (auto_geometry is None and not _skin_pieces and not _stalk_leaves
+                and MeshHelpers._is_mushroom_like(obj)):
             try:
                 # every separate piece on its own: the clump merge above joins mushrooms
                 # whose boxes overlap, and a merged group of stems cannot be split
@@ -2339,7 +2480,7 @@ class MeshHelpers:
         # around the leaves. Vanilla trees collide with the woody parts only
         # (fungal trees ~9 hulls along trunk, roots and crown; burnt tree one
         # tight trunk hull), so hull the woody core in compact parts instead.
-        if not piece_points and MeshHelpers._is_tree_like(obj, collision_type):
+        if auto_geometry is None and not piece_points and MeshHelpers._is_tree_like(obj, collision_type):
             try:
                 piece_points = MeshHelpers._tree_core_points(collision_obj)
                 if piece_points:
@@ -2348,7 +2489,7 @@ class MeshHelpers:
                 print(f"[FO4 Add-on] tree core collision skipped: {exc}")
                 piece_points = None
         # arching roots / curled pieces lying on the ground: shorter hulls along them (2026-11-17)
-        if piece_points and not _skin_pieces:
+        if auto_geometry is None and piece_points and not _skin_pieces:
             try:
                 _pp, _n_arch = MeshHelpers._split_arched_pieces(piece_points)
                 if _n_arch:
@@ -2388,6 +2529,8 @@ class MeshHelpers:
                 decimate=not piece_points)
 
         collision_obj = hull_objs[0]
+        if _auto_tag:
+            collision_obj["fo4_collision_auto_method"] = "Building skin hulls" if _skin_pieces else _auto_tag
         # PyNifly's REAL collision-discovery mechanism (nif/collision.py,
         # export_collisions()) does NOT look at parenting or the UCX_ name
         # prefix at all -- it only checks for a COPY_TRANSFORMS constraint

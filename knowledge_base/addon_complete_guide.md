@@ -40,10 +40,10 @@ stages 1–9 in order and skip the stages your asset does not need. Use
 - **Smart Material Setup (Std / HD / Veg / Folder)** offers **Standard FO4
   Material**, **HD PBR (4K + Glow)**, **Vegetation (Alpha Clip + Two-Sided)**
   and **Auto-Load from Texture Folder**.
-- **Generate Collision** offers **Convex Hull (Auto)**, **Exact Mesh
-  (Openings / Caves)**, **Multi-Piece Convex (Furniture / Foliage)**,
-  **Compound Hulls (Parts)** and **From Lowest LOD**. For batch work, enable
-  **Apply to Selected Meshes** in **Advanced Options**.
+- **Generate Collision** defaults to **Auto (from Inspect Mesh)**. It
+  measures the mesh, chooses a method and reports the detected case. You
+  can choose a specific method from the same dialog. For batch work,
+  enable **Apply to Selected Meshes** in **Advanced Options**.
 - **Prepare Wind (Inspector Auto / All Modes)** keeps a solid 3D plant's base still and increases
   sway toward its tip. On a solid body with cards, the body stays still
   and the cards flutter. Cards-only plants use leaf-card wind.
@@ -71,10 +71,9 @@ stages. Mossy is optional.
 Open the **Fallout 4 Tutorial** panel for **Start Tutorial**, **Show Help**,
 **Show Detailed Setup Guide** and recent notifications.
 
-Use **3. Clean, Shape & Reduce > Mesh Helpers** for **Convert to Fallout 4
-(Full Pipeline)**, which prepares geometry, materials, textures and optional
-collision. Use **1. Get a Mesh (Import / Generate) > Game Assets & Library**
-for **Prepare External Mesh for FO4**. Use **9. Export & Package** for
+Use **1. Get a Mesh (Import / Generate) > Game Assets & Library** for
+**Convert to Fallout 4 (Full Pipeline)**, which prepares geometry, materials,
+textures and optional collision, and for **Prepare External Mesh for FO4**. Use **9. Export & Package** for
 the NIF export and validation buttons.
 
 ---
@@ -120,7 +119,7 @@ For game assets, set the Fallout 4 Data path in **1. Get a Mesh > Game Assets & 
 **Sections:**
 
 ### Prepare & Validate
-- **Prepare External Mesh for FO4** — the most-used button. Applies transforms,
+- **Prepare External Mesh for FO4** (in **1. Get a Mesh > Game Assets & Library**) — the most-used button. Applies transforms,
   renames UV map, sets material, merges doubles, fixes non-manifold edges.
   *Always run this on any imported mesh before export.*
 - **Validate Mesh** — checks FO4 limits (65535 verts, UV map present, no
@@ -143,6 +142,21 @@ For game assets, set the Fallout 4 Data path in **1. Get a Mesh > Game Assets & 
 
 ### Collision tools in stage 6
 
+- **Generate Collision > Auto (from Inspect Mesh)** — solid meshes get
+  the proven Convex Hull rules (one hull per separate clump, mushroom
+  stem and cap, the stalk-and-blades case with open leaf ends, tree woody
+  core). When none of those apply and the mesh is 2 to 8 separate closed,
+  chunky solid pieces (for example three bowls in one mesh), Auto gives
+  each piece its own hull, even where one piece sits partly inside
+  another's box. The report names the rule that was used.
+  A solid body with leaf cards gets the same rules on the body only: the
+  cards are left out of the collision. Cards-only meshes get no new
+  collision, like vanilla card plants. The explicit methods (Convex Hull,
+  Exact Mesh, Multi-Piece Convex, Compound Hulls, From Lowest LOD) are
+  still in the same dialog.
+  Thin shells, mixed shapes and low-confidence results use the legacy
+  convex method and report “not covered yet”. Review the result before
+  exporting, especially when an opening needs to stay passable.
 - **Generate Collision > Convex Hull (Auto)** — creates a UCX_meshname convex-hull collision
   shape. *Required for static props to be solid in-game.* A convex hull
   seals every concavity shut, so it's wrong for anything with a real

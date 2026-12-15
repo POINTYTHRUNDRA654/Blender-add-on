@@ -82,9 +82,9 @@ def create_layout_tutorial():
               "“Vegetation (Alpha Clip + Two-Sided)” for leaf cutouts, or “Auto-Load from Texture Folder” to find your maps.",
               button="Smart Material Setup (Std / HD / Veg / Folder)"),
         _step("Build collision", 6,
-              "Choose “Convex Hull (Auto)” for a simple solid, “Exact Mesh (Openings / Caves)” for openings, "
-              "“Multi-Piece Convex (Furniture / Foliage)” for clusters, or “Compound Hulls (Parts)” for a multipart shape. "
-              "If you already have a distance mesh, try “From Lowest LOD”. For a batch, open “Advanced Options” and turn on "
+              "Leave “Auto (from Inspect Mesh)” selected to choose collision from the mesh geometry. "
+              "The result names the detected case and method. For shapes marked not covered yet, review the hull "
+              "and choose an explicit method if needed. For a batch, open “Advanced Options” and turn on "
               "“Apply to Selected Meshes”. Check the result with “Validate Physics Settings”.",
               button="Generate Collision"),
         _step("Add wind or rig", 7,
