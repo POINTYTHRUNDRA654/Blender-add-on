@@ -798,6 +798,24 @@ def _tree_material_indices(src_obj) -> dict:
     return out
 
 
+def _leftover_is_standing(src_obj, standing_faces, frac=0.5):
+    """True when the faces NOT in *standing_faces* rise at least *frac* of the object's height (world Z): the
+    leftover is more plant, not flat ground. Added 2026-12-15 for the far-billboard LOD (GSGlowPlant07)."""
+    me = src_obj.data
+    mw = src_obj.matrix_world
+    zs_all = [(mw @ v.co).z for v in me.vertices]
+    if not zs_all:
+        return False
+    h = max(zs_all) - min(zs_all)
+    if h <= 0:
+        return False
+    vids = {v for p in me.polygons if p.index not in standing_faces for v in p.vertices}
+    if not vids:
+        return False
+    zs = [zs_all[i] for i in vids]
+    return (max(zs) - min(zs)) >= frac * h
+
+
 def far_tree_billboards(src_obj, tree_slots: dict, safe: str, rel_dir: str, textures_root: str,
                         mod_folder: str, tile: int = 256) -> "tuple[list, list]":
     """One crossed billboard per tree part of *src_obj* for the farthest LOD of a model in
@@ -3010,6 +3028,17 @@ class FO4_OT_GenerateLODs(Operator):
                                 # 2026-11-23: standing objects become billboards at the far level; the
                                 # 3D part of this level is built from the rest (ground, water, flat bits)
                                 _stand = standing_clusters(obj)
+                                # Added 2026-12-15 (Billy, GSGlowPlant07_LOD_2: "I have both a 3D mesh and
+                                # billboards"). On ONE plant the part left after taking the standing groups
+                                # out is still the plant (z -13..101 next to two cards), so 3D and flat cards
+                                # overlapped. Vanilla never mixes them (159 plant/tree LOD files, all 3D only).
+                                # When the leftover is itself tall (>= half the object's height) it is not
+                                # ground: no billboards at this level, the plant stays low 3D. Ground-based
+                                # scenes (GSMuckPool: leftover = flat ground) keep their billboards.
+                                if _stand and _leftover_is_standing(obj, {f for g in _stand for f in g}):
+                                    print(f"[FO4 LOD] {obj.name}: far LOD kept 3D, no billboards (the rest "
+                                          f"of the object is not flat ground; vanilla never mixes the two)")
+                                    _stand = []
                                 if _stand:
                                     _bb_groups[lod_key] = _stand
                                     _gone = {f for g in _stand for f in g}
