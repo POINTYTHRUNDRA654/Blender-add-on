@@ -4897,46 +4897,170 @@ class FO4_OT_ComputeBBWSkinning(Operator):
 
 # Export Operators
 
+def _export_single_mesh_with_options(
+    obj,
+    filepath,
+    *,
+    generate_collision=False,
+    simplify_ratio=0.25,
+    collision_type='DEFAULT',
+    warn_missing_alpha=False,
+    report_fn=None,
+):
+    """Shared NIF export runner for fo4.export_mesh, export_mesh_with_collision, and export_vegetation_as_nif."""
+    if not export_helpers:
+        return False, 'ERROR', "export_helpers module not available"
+    if not (filepath or "").strip():
+        return False, 'ERROR', "Export filepath is empty — choose a destination file first"
+
+    prev_ctype = getattr(obj, 'fo4_collision_type', None)
+    collision = None
+    if warn_missing_alpha:
+        has_alpha_mat = False
+        for mat in (obj.data.materials or []):
+            _bmode = getattr(mat, 'blend_method', None) or getattr(mat, 'blend_mode', None)
+            if mat and _bmode in ('CLIP', 'BLEND'):
+                has_alpha_mat = True
+                break
+        if not has_alpha_mat and report_fn:
+            report_fn(
+                {'WARNING'},
+                "Material blend mode is not Alpha Clip or Blend. "
+                "Run 'Setup Vegetation Material' first for correct transparency in-game."
+            )
+        try:
+            obj.fo4_collision_type = 'GRASS'
+        except Exception:
+            pass
+    elif generate_collision:
+        obj.fo4_collision_type = collision_type
+        try:
+            collision = mesh_helpers.MeshHelpers.add_collision_mesh(
+                obj,
+                simplify_ratio=simplify_ratio,
+                collision_type=collision_type,
+            )
+            if collision_type in ('NONE', 'GRASS', 'MUSHROOM'):
+                collision = None
+        except Exception as e:
+            return False, 'ERROR', f"Collision generation failed: {e}"
+
+    try:
+        success, message = export_helpers.ExportHelpers.export_mesh_to_nif(obj, filepath)
+    finally:
+        if warn_missing_alpha:
+            try:
+                if prev_ctype is not None:
+                    obj.fo4_collision_type = prev_ctype
+            except Exception:
+                pass
+
+    if success:
+        if collision is not None and collision.get("fo4_collision_sealed_opening"):
+            message += (
+                f" -- WARNING: '{obj.name}' has an opening cut into it "
+                f"that this convex-hull collision sealed shut. Re-run "
+                f"with 'Custom Collision (Exact Mesh)' instead if that "
+                f"opening needs to stay open in-game."
+            )
+            return True, 'WARNING', message
+        level = 'WARNING' if " -- WARNING: " in message else 'INFO'
+        return True, level, message
+    return False, 'ERROR', message
+
+
+def _export_scene_nifs_shared(scene, filepath, objects=None):
+    """Shared scene/multi-mesh NIF export runner."""
+    if not export_helpers:
+        return False, 'ERROR', "export_helpers module not available"
+    success, message = export_helpers.ExportHelpers.export_scene_as_single_nif(
+        scene, filepath, objects=objects
+    )
+    if success:
+        level = 'WARNING' if " -- WARNING: " in message else 'INFO'
+        return True, level, message
+    return False, 'ERROR', message
+
+
 class FO4_OT_ExportMesh(Operator):
-    """Export mesh to NIF format"""
+    """Unified Stage 9 NIF exporter: exports active mesh, combined multi-selection, whole scene, vegetation, or with auto-generated collision."""
     bl_idname = "fo4.export_mesh"
     bl_label = "Export Mesh"
 
     filepath: StringProperty(subtype='FILE_PATH')
     filter_glob: StringProperty(default="*.nif", options={'HIDDEN'})
     source_object: StringProperty(options={'HIDDEN'})
+    export_scope: EnumProperty(
+        name="Export Scope",
+        items=[
+            ('AUTO', "Selection (Active or Combined)", "Export active mesh, or combine multiple selected meshes into one NIF"),
+            ('SCENE', "Entire Scene", "Combine all non-collision scene meshes (or active selection) into one NIF"),
+            ('VEGETATION', "Vegetation NIF (No New Collision)", "Check alpha transparency, skip adding new collision, and export"),
+        ],
+        default='AUTO',
+    )
+    generate_collision: BoolProperty(
+        name="Generate Collision Before Export",
+        description="Build/update a simplified convex collision mesh (UCX_) before exporting",
+        default=False,
+    )
+    collision_type: EnumProperty(
+        name="Collision Type",
+        description="Category of physics collision to create when Generate Collision is checked",
+        items=_COLLISION_TYPES,
+        default='DEFAULT',
+    )
+    simplify_ratio: FloatProperty(
+        name="Simplification",
+        description="How much to simplify generated collision",
+        default=0.25,
+        min=0.01,
+        max=1.0,
+    )
 
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return obj is not None and obj.type == 'MESH'
+        if obj is not None and obj.type == 'MESH':
+            return True
+        return any(o.type == 'MESH' for o in context.scene.objects)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "export_scope")
+        if self.export_scope == 'AUTO':
+            layout.prop(self, "generate_collision")
+            if self.generate_collision:
+                box = layout.box()
+                box.prop(self, "collision_type")
+                box.prop(self, "simplify_ratio")
 
     def execute(self, context):
         if not export_helpers:
             self.report({'ERROR'}, "export_helpers module not available")
             return {'CANCELLED'}
 
-        # If more than one mesh is selected, combine all of them into a
-        # single NIF instead of silently exporting only the active object —
-        # PyNifly's own raw export operator exports whatever is selected, and
-        # this button should behave the same way rather than quietly
-        # dropping every mesh except the active one.
+        if self.export_scope == 'SCENE':
+            from .path_guard import output_path_ok
+            if not output_path_ok(self, self.filepath, "where to save"):
+                return {'CANCELLED'}
+            selected = [o for o in context.selected_objects if o.type == 'MESH']
+            ok, level, message = _export_scene_nifs_shared(
+                context.scene, self.filepath, objects=selected or None
+            )
+            self.report({level}, message)
+            _notify(message, level)
+            return {'FINISHED'} if ok else {'CANCELLED'}
+
         multi_selected = [o for o in context.selected_objects if o.type == 'MESH']
-        if len(multi_selected) > 1:
-            success, message = export_helpers.ExportHelpers.export_scene_as_single_nif(
+        if len(multi_selected) > 1 and not self.generate_collision and self.export_scope == 'AUTO':
+            ok, level, message = _export_scene_nifs_shared(
                 context.scene, self.filepath, objects=multi_selected
             )
-            if success:
-                _level = 'WARNING' if " -- WARNING: " in message else 'INFO'
-                self.report({_level}, message)
-                _notify(message, _level)
-            else:
-                self.report({'ERROR'}, message)
-                _notify(message, 'ERROR')
-                return {'CANCELLED'}
-            return {'FINISHED'}
+            self.report({level}, message)
+            _notify(message, level)
+            return {'FINISHED'} if ok else {'CANCELLED'}
 
-        # Use the object captured at invoke time when possible
         if self.source_object:
             obj = context.scene.objects.get(self.source_object)
             if obj is None:
@@ -4949,36 +5073,32 @@ class FO4_OT_ExportMesh(Operator):
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
 
-        # avoid exporting a generated collision mesh by mistake
         if obj.get("fo4_collision") or obj.name.upper().endswith("_COLLISION") or obj.name.upper().startswith("UCX_"):
             self.report({'ERROR'}, "Active object looks like a collision mesh; select the original mesh instead")
             return {'CANCELLED'}
 
-        success, message = export_helpers.ExportHelpers.export_mesh_to_nif(
-            obj, self.filepath
+        ok, level, message = _export_single_mesh_with_options(
+            obj,
+            self.filepath,
+            generate_collision=(self.generate_collision and self.export_scope != 'VEGETATION'),
+            simplify_ratio=self.simplify_ratio,
+            collision_type=self.collision_type,
+            warn_missing_alpha=(self.export_scope == 'VEGETATION'),
+            report_fn=self.report,
         )
+        self.report({level}, message)
+        _notify(message, level)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
-        if success:
-            # export_mesh_to_nif appends " -- WARNING: ..." for textures the
-            # Creation Kit can't load.
-            _level = 'WARNING' if " -- WARNING: " in message else 'INFO'
-            self.report({_level}, message)
-            _notify(message, _level)
-        else:
-            self.report({'ERROR'}, message)
-            _notify(message, 'ERROR')
-            return {'CANCELLED'}
-        
-        return {'FINISHED'}
-    
     def invoke(self, context, event):
-        # With multiple meshes selected, execute() combines them into one
-        # NIF and doesn't need a single tracked source_object -- skip the
-        # active-object-specific checks below (the active object might
-        # legitimately be a collision mesh alongside other valid selections;
-        # export_scene_as_single_nif filters those out on its own).
+        if self.export_scope == 'SCENE':
+            if not self.filepath:
+                self.filepath = _default_export_filepath(context.active_object)
+            context.window_manager.fileselect_add(self)
+            return {'RUNNING_MODAL'}
+
         multi_selected = [o for o in context.selected_objects if o.type == 'MESH']
-        if len(multi_selected) > 1:
+        if len(multi_selected) > 1 and not self.generate_collision and self.export_scope == 'AUTO':
             if not self.filepath:
                 self.filepath = _default_export_filepath(context.active_object or multi_selected[0])
             context.window_manager.fileselect_add(self)
@@ -4988,12 +5108,16 @@ class FO4_OT_ExportMesh(Operator):
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
-        # avoid exporting a generated collision mesh by mistake
         if obj.get("fo4_collision") or obj.name.upper().endswith("_COLLISION") or obj.name.upper().startswith("UCX_"):
             self.report({'ERROR'}, "Active object looks like a collision mesh; select the original mesh instead")
             return {'CANCELLED'}
-        # Store the name now so execute() can find it after the file dialog
         self.source_object = obj.name
+        if mesh_helpers and self.generate_collision:
+            inferred = mesh_helpers.MeshHelpers.infer_collision_type(obj)
+            self.collision_type = mesh_helpers.MeshHelpers.resolve_collision_type(
+                getattr(obj, 'fo4_collision_type', inferred), inferred)
+            if self.simplify_ratio == 0.25:
+                self.simplify_ratio = mesh_helpers.MeshHelpers._TYPE_DEFAULT_RATIOS.get(self.collision_type, 0.25)
         if not self.filepath:
             self.filepath = _default_export_filepath(obj)
         context.window_manager.fileselect_add(self)
@@ -5083,7 +5207,6 @@ class FO4_OT_ExportMeshWithCollision(Operator):
         if not export_helpers:
             self.report({'ERROR'}, "export_helpers module not available")
             return {'CANCELLED'}
-        # Use the object captured at invoke time when possible
         if self.source_object:
             obj = context.scene.objects.get(self.source_object)
             if obj is None:
@@ -5094,51 +5217,17 @@ class FO4_OT_ExportMeshWithCollision(Operator):
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
-        # 2026-12-14 (every-button test): check the destination BEFORE building collision, so a missing file name
-        # no longer leaves a new collision object behind in the scene.
-        if not (self.filepath or "").strip():
-            self.report({'ERROR'}, "Export filepath is empty — choose a destination file first")
-            return {'CANCELLED'}
 
-        # record choice on the source object
-        obj.fo4_collision_type = self.collision_type
-
-        # create/update collision mesh
-        try:
-            collision = mesh_helpers.MeshHelpers.add_collision_mesh(
-                obj,
-                simplify_ratio=self.simplify_ratio,
-                collision_type=self.collision_type
-            )
-            if self.collision_type in ('NONE','GRASS','MUSHROOM'):
-                # nothing to build, skip but still proceed to export
-                collision = None
-        except Exception as e:
-            self.report({'ERROR'}, f"Collision generation failed: {e}")
-            return {'CANCELLED'}
-
-        # perform export which will automatically include any collision mesh found
-        success, message = export_helpers.ExportHelpers.export_mesh_to_nif(obj, self.filepath)
-        if success:
-            if collision is not None and collision.get("fo4_collision_sealed_opening"):
-                message += (
-                    f" -- WARNING: '{obj.name}' has an opening cut into it "
-                    f"that this convex-hull collision sealed shut. Re-run "
-                    f"with 'Custom Collision (Exact Mesh)' instead if that "
-                    f"opening needs to stay open in-game."
-                )
-                self.report({'WARNING'}, message)
-                _notify(message, 'WARNING')
-            else:
-                _level = 'WARNING' if " -- WARNING: " in message else 'INFO'
-                self.report({_level}, message)
-                _notify(message, _level)
-        else:
-            self.report({'ERROR'}, message)
-            _notify(message, 'ERROR')
-            return {'CANCELLED'}
-
-        return {'FINISHED'}
+        ok, level, message = _export_single_mesh_with_options(
+            obj,
+            self.filepath,
+            generate_collision=True,
+            simplify_ratio=self.simplify_ratio,
+            collision_type=self.collision_type,
+        )
+        self.report({level}, message)
+        _notify(message, level)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
     def invoke(self, context, event):
         obj = context.active_object
@@ -5405,34 +5494,16 @@ class FO4_OT_ExportSceneAsNif(Operator):
         )
 
     def execute(self, context):
-
         from .path_guard import output_path_ok
-
         if not output_path_ok(self, self.filepath, "where to save"):
-
             return {'CANCELLED'}
-        if not export_helpers:
-            self.report({'ERROR'}, "export_helpers module not available")
-            return {'CANCELLED'}
-        # If the user has specific objects selected, combine exactly those
-        # into one NIF instead of every mesh in the scene -- matches how
-        # PyNifly's own raw export operator behaves (exports the selection),
-        # and lets a user recombine just the shapes that belong together
-        # (e.g. the pieces from one multi-shape source NIF) without pulling
-        # in unrelated LOD copies or other scene content.
         selected = [o for o in context.selected_objects if o.type == 'MESH']
-        success, message = export_helpers.ExportHelpers.export_scene_as_single_nif(
+        ok, level, message = _export_scene_nifs_shared(
             context.scene, self.filepath, objects=selected or None
         )
-        if success:
-            _level = 'WARNING' if " -- WARNING: " in message else 'INFO'
-            self.report({_level}, message)
-            _notify(message, _level)
-        else:
-            self.report({'ERROR'}, message)
-            _notify(message, 'ERROR')
-            return {'CANCELLED'}
-        return {'FINISHED'}
+        self.report({level}, message)
+        _notify(message, level)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
     def invoke(self, context, event):
         if not self.filepath:
@@ -13529,43 +13600,15 @@ class FO4_OT_ExportVegetationAsNif(Operator):
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
 
-        # Warn if the material is not set up for alpha clip (but don't block).
-        has_alpha_mat = False
-        for mat in (obj.data.materials or []):
-            _bmode = getattr(mat, 'blend_method', None) or getattr(mat, 'blend_mode', None)
-            if mat and _bmode in ('CLIP', 'BLEND'):
-                has_alpha_mat = True
-                break
-        if not has_alpha_mat:
-            self.report({'WARNING'},
-                "Material blend mode is not Alpha Clip or Blend. "
-                "Run 'Setup Vegetation Material' first for correct transparency in-game.")
-
-        # Mark this mesh so the export pipeline skips collision generation.
-        # Vegetation in FO4 uses GRASS/MUSHROOM collision type (= no collision).
-        prev_ctype = getattr(obj, 'fo4_collision_type', None)
-        try:
-            obj.fo4_collision_type = 'GRASS'
-        except Exception:
-            pass
-
-        success, message = export_helpers.ExportHelpers.export_mesh_to_nif(obj, self.filepath)
-
-        # Restore original collision type
-        try:
-            if prev_ctype is not None:
-                obj.fo4_collision_type = prev_ctype
-        except Exception:
-            pass
-
-        if success:
-            self.report({'INFO'}, message)
-            _notify(message, 'INFO')
-            return {'FINISHED'}
-        else:
-            self.report({'ERROR'}, message)
-            _notify(message, 'ERROR')
-            return {'CANCELLED'}
+        ok, level, message = _export_single_mesh_with_options(
+            obj,
+            self.filepath,
+            warn_missing_alpha=True,
+            report_fn=self.report,
+        )
+        self.report({level}, message)
+        _notify(message, level)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
     def invoke(self, context, event):
         if not self.filepath:

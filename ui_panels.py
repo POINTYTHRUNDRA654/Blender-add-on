@@ -1237,12 +1237,10 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
                 icon='BRUSH_DATA',
             )
 
-            # Step 5 - export
+            # Export moved to Stage 9
             uv_box.separator()
-            uv_box.label(text="Step 5 - Export as Fallout 4 NIF:", icon='FORWARD')
-            row = uv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.export_mesh", text="Export Mesh (.nif)", icon='EXPORT')
+            uv_box.label(text="Step 5 - Export:", icon='FORWARD')
+            uv_box.label(text="Use 9. Export & Package → Export to Fallout 4 (NIF).", icon='INFO')
 
             # ── Smart Presets ────────────────────────────────────────────
             self._draw_smart_presets_box(layout)
@@ -1341,9 +1339,7 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             row.operator("fo4.open_uv_editing", text="Edit UV Map", icon='UV_ISLANDSEL')
             uv_box.operator("fo4.ask_mossy_uv_advice", text="Ask Mossy", icon='LIGHT_HEMI')
             uv_box.separator()
-            row = uv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.export_mesh", text="Export Mesh (.nif)", icon='EXPORT')
+            uv_box.label(text="Use 9. Export & Package to export as NIF.", icon='INFO')
 
             self._draw_smart_presets_box(layout)
 
@@ -3374,33 +3370,28 @@ class FO4_PT_ExportPanel(_FO4SubPanel):
         row = act_box.row(align=True)
         row.enabled = bool(has_mesh)
         row.scale_y = 1.4
-        row.operator("fo4.export_mesh", text="Export Mesh  (.nif)", icon='MESH_DATA')
-        row_gc = act_box.row(align=True)
-        row_gc.enabled = bool(has_mesh)
-        row_gc.operator("fo4.check_against_game", text="Check Against Game", icon='VIEWZOOM')
+        op_exp = row.operator("fo4.export_mesh", text="Export NIF (Mesh / Selection)", icon='EXPORT')
+        if op_exp is not None:
+            op_exp.export_scope = 'AUTO'
+            op_exp.generate_collision = False
 
         row2 = act_box.row(align=True)
-        row2.enabled = bool(has_mesh)
-        row2.scale_y = 1.2
-        row2.operator(
-            "fo4.export_mesh_with_collision",
-            text="Export Mesh + Collision  (.nif)",
-            icon='OBJECT_DATA',
-        )
+        row2.enabled = any(o.type == 'MESH' for o in context.scene.objects)
+        op_col = row2.operator("fo4.export_mesh", text="+ Auto Collision", icon='MOD_PHYSICS')
+        if op_col is not None:
+            op_col.export_scope = 'AUTO'
+            op_col.generate_collision = True
+        op_scn = row2.operator("fo4.export_mesh", text="Whole Scene NIF", icon='SCENE_DATA')
+        if op_scn is not None:
+            op_scn.export_scope = 'SCENE'
+            op_scn.generate_collision = False
 
-        act_box.separator(factor=0.5)
-        row = act_box.row()
-        row.enabled = bool(has_mesh)
-        row.operator("fo4.validate_export", text="Validate Mesh Before Export", icon='CHECKMARK')
+        act_box.separator(factor=0.4)
+        row_chk = act_box.row(align=True)
+        row_chk.enabled = bool(has_mesh)
+        row_chk.operator("fo4.validate_export", text="Validate Before Export", icon='CHECKMARK')
+        row_chk.operator("fo4.check_against_game", text="Check Against Game", icon='VIEWZOOM')
 
-        row3 = act_box.row(align=True)
-        row3.scale_y = 1.4
-        row3.enabled = any(o.type == 'MESH' for o in context.scene.objects)
-        row3.operator(
-            "fo4.export_scene_as_nif",
-            text="Export Entire Scene as NIF",
-            icon='SCENE_DATA',
-        )
         act_box.operator("fo4.export_all", text="Export Complete Mod Folder", icon='PACKAGE')
 
         # ── Mod Folder Import/Export ─────────────────────────────────────────
