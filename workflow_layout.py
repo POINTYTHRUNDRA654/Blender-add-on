@@ -155,8 +155,7 @@ MOVE = [   # inside each stage: the order the work is done (Billy 2026-12-15: "m
 # stage idname -> operator idnames drawn in that stage's closed "More tools" panel (label = the operator's own).
 MORE_TOOLS = {
     "FO4_PT_stage_1_get_mesh": [
-        "fo4.convert_ue5_asset", "fo4.batch_convert_ue5_folder",
-        "fo4.convert_unity_asset", "fo4.batch_convert_unity_folder",
+        "fo4.convert_external_asset",
         "fo4.check_all_imageto3d", "fo4.suggest_imageto3d_method", "fo4.show_imageto3d_comparison",
         "fo4.import_get3d_mesh", "fo4.optimize_get3d_mesh", "fo4.check_get3d_installation",
         "fo4.learn_from_edits", "fo4.apply_learned_adjustments", "fo4.show_evolution_stats",
@@ -179,9 +178,8 @@ MORE_TOOLS = {
     "FO4_PT_stage_7_wind_anim": [
         "fo4.align_mesh_to_skeleton", "fo4.show_hymotion_info"],
     "FO4_PT_stage_9_export": [
-        "fo4.pipeline_static_mesh", "fo4.pipeline_flora", "fo4.pipeline_weapon", "fo4.pipeline_tri_morphs",
         "fo4.pipeline_full_mod", "fo4.pack_ba2", "fo4.prep_precombine", "fo4.analyze_assets",
-        "fo4.auto_process_all", "fo4.copy_pynif_settings", "fo4.save_pynif_preset"],
+        "fo4.auto_process_all"],
     "FO4_PT_stage_10_game_data": ["fo4.full_ck_roundtrip", "fo4.pipeline_navmesh"],
     "FO4_PT_stage_11_setup": [
         "fo4.ask_mossy_setup_help", "fo4.install_collective_modding_toolkit",
@@ -190,11 +188,41 @@ MORE_TOOLS = {
 # Enum pickers drawn as a dropdown in "More tools": stage -> [(operator, enum property, text)]
 MORE_TOOLS_MENUS = {
     "FO4_PT_stage_1_get_mesh": [("fo4.copy_ai_prompt", "prompt_id", "Copy FO4 AI Prompt")],
+    "FO4_PT_stage_9_export": [
+        ("fo4.export_nif_pipeline", "asset_type", "Export NIF (Full Pipeline)"),
+        ("fo4.copy_pynif_export_profile", "profile", "Copy PyNifly Export Settings by Type"),
+        ("fo4.save_pynif_export_profile", "profile", "Save PyNifly Export Preset by Type"),
+    ],
 }
 
 _FRONT = "a mode of its stage front door (parity-checked in the 12-14 stage merges)"
 # Registered buttons that deliberately have no button of their own, with the reason (2026-12-15).
 NOT_DRAWN = {
+    **{op: "a mode of Create Mesh from FO4 Assets" for op in (
+        "fo4.create_weapon_preset", "fo4.create_armor_preset", "fo4.create_prop_preset",
+        "fo4.create_vegetation_preset", "fo4.create_weapon_item", "fo4.create_armor_item",
+        "fo4.create_misc_item", "fo4.create_clutter_object", "fo4.create_workshop_object")},
+    **{op: "a mode of Create Procedural Skeleton" for op in (
+        "fo4.build_carnivorous_plant_rig", "fo4.build_tentacle_rig",
+        "fo4.build_quadruped_rig", "fo4.build_flora_rig")},
+    **{op: "a mode of Copy PyNifly Export Settings by Type" for op in (
+        "fo4.copy_pynif_settings", "fo4.copy_pynif_rigged_settings", "fo4.copy_pynif_lod_settings")},
+    **{op: "a mode of Save PyNifly Export Preset by Type" for op in (
+        "fo4.save_pynif_preset", "fo4.save_pynif_rigged_preset", "fo4.save_pynif_creature_preset")},
+    **{op: "a mode of Export NIF (Full Pipeline)" for op in (
+        "fo4.pipeline_static_mesh", "fo4.pipeline_flora", "fo4.pipeline_weapon")},
+    "fo4.pipeline_tri_morphs": "a mode of Export .tri Morphs",
+    "fo4.export_vegetation_as_nif": "a mode of Export to Fallout 4 (NIF)",
+    "fo4.batch_generate_collision": "a mode of Generate Collision",
+    **{op: "a mode of Set Game Assets Folder" for op in (
+        "fo4.set_fo4_assets_path", "fo4.set_unity_assets_path", "fo4.set_unreal_assets_path")},
+    **{op: "a mode of Check Game Asset Source" for op in (
+        "fo4.browse_fo4_assets", "fo4.browse_unity_assets", "fo4.browse_unreal_assets")},
+    "fo4.reimport_from_packerio": "a mode of Reimport UVs from External Tool",
+    "fo4.reimport_from_unwrap3d": "a mode of Reimport UVs from External Tool",
+    **{op: "a mode of Convert External Assets to FO4" for op in (
+        "fo4.convert_ue5_asset", "fo4.convert_unity_asset",
+        "fo4.batch_convert_ue5_folder", "fo4.batch_convert_unity_folder")},
     # modes of the stage front doors
     **{k: _FRONT + ": Prepare Wind (Inspector Auto / All Modes)" for k in (
         "fo4.apply_wind_animation", "fo4.batch_apply_wind_animation", "fo4.batch_auto_weight_paint",

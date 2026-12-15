@@ -84,8 +84,8 @@ def create_layout_tutorial():
         _step("Build collision", 6,
               "Leave “Auto (from Inspect Mesh)” selected to choose collision from the mesh geometry. "
               "The result names the detected case and method. For shapes marked not covered yet, review the hull "
-              "and choose an explicit method if needed. For a batch, open “Advanced Options” and turn on "
-              "“Apply to Selected Meshes”. Check the result with “Validate Physics Settings”.",
+              "and choose an explicit method if needed. Set “Scope” to “Selected” to apply that method to "
+              "the selection or choose “Batch” for batch convex hulls. Check the result with “Validate Physics Settings”.",
               button="Generate Collision"),
         _step("Add wind or rig", 7,
               "For plants, a solid 3D base stays still and sway builds toward the tip. On a solid body with cards, "
@@ -225,7 +225,7 @@ def create_vegetation_tutorial():
               "If the plant needs collision, check the solid body. For a cluster try “Multi-Piece Convex (Furniture / Foliage)”.",
               button="Generate Collision"),
         _step("Create or scatter plants", 7,
-              "Use “Create Vegetation” for a base tree, shrub or grass. Edit its details and proportions. "
+              "Use “Create Mesh from FO4 Assets” → “Vegetation Preset” for a base tree, shrub or grass. Edit its details and proportions. "
               "Use “Scatter Vegetation” and set count and radius. For a cluster use “Combine Selected”. "
               "Use “Optimize for FPS” to reduce geometry. Return to “Inspect Mesh” for any new mesh you make here.",
               "Vegetation & Landscaping"),
@@ -251,7 +251,7 @@ def create_creature_rig_tutorial():
         TutorialStep(
             "Build a starting armature",
             "Open “NPCs & Creatures” under “10. Game Data (Plugin, NPC, Quest, World)”. "
-            "Use “Flora Skeleton (Preview Only)”, “Tentacle Skeleton” or “Quadruped Skeleton” as a starting skeleton. "
+            "Use “Create Procedural Skeleton” and select “Flora (Preview Only)”, “Tentacle” or “Quadruped” as a starting skeleton. "
             "Rename or add bones to match the creature. "
             "Creature bones don't need the 'NPC ' prefix biped bones require — name them for the anatomy "
             "(e.g. Stem, Jaw_Upper, Tendril_L).",

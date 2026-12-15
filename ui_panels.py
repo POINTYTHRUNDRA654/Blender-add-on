@@ -713,7 +713,6 @@ def _draw_game_path_box(layout, context):
         root_row.prop(scene, "fo4_assets_path", text="Data")
     else:
         root_row.label(text="(open Preferences to set path)", icon='INFO')
-    root_row.operator("fo4.set_fo4_assets_path", text="", icon='FILE_FOLDER')
 
     # ── Individual sub-path rows ──────────────────────────────────────────────
     sub_box = box.box()
@@ -900,10 +899,8 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         preset_box = layout.box()
         preset_box.label(text="Smart Presets", icon='PRESET')
         preset_box.label(text="Load FO4 game mesh as a starting point:", icon='INFO')
-        row = preset_box.row(align=True)
-        row.operator("fo4.create_weapon_preset", text="Weapon", icon='MOUSE_LMB')
-        row.operator("fo4.create_armor_preset", text="Armor", icon='MATCLOTH')
-        row.operator("fo4.create_prop_preset", text="Prop", icon='OBJECT_DATAMODE')
+        preset_box.operator_menu_enum("fo4.create_mesh_from_game_assets", "asset_type",
+                                      text="Create Mesh from FO4 Assets", icon='ADD')
 
     @staticmethod
     def _draw_asset_paths_box(layout, has_mesh, scene, context):
@@ -1196,11 +1193,13 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
         row = uv_box.row(align=True)
         row.enabled = bool(has_mesh)
         row.operator("fo4.open_in_unwrap3d", text="Open in Unwrap3D", icon='UV_DATA')
-        row.operator("fo4.reimport_from_unwrap3d", text="Reimport", icon='IMPORT')
         row = uv_box.row(align=True)
         row.enabled = bool(has_mesh)
         row.operator("fo4.open_in_packerio", text="Open in Packer-IO", icon='UV_DATA')
-        row.operator("fo4.reimport_from_packerio", text="Reimport", icon='IMPORT')
+        row = uv_box.row()
+        row.enabled = bool(has_mesh)
+        row.operator_menu_enum("fo4.reimport_external_uvs", "source",
+                               text="Reimport UVs from External Tool", icon='IMPORT')
         uv_box.separator()
         uv_box.label(text="Wrap a Photo onto the Mesh:", icon='FORWARD')
         row = uv_box.row(align=True)
@@ -1594,8 +1593,7 @@ class FO4_PT_CreaturePipeline(_FO4SubPanel):
         layout.separator()
         exp = layout.box()
         exp.label(text="Step 6 — pyNIF export (same as rigged armor)", icon='EXPORT')
-        exp.operator("fo4.copy_pynif_rigged_settings", text="Copy Creature pyNIF Settings", icon='COPYDOWN')
-        exp.operator("fo4.save_pynif_creature_preset", text="Save Creature Preset JSON", icon='FILE_TICK')
+        exp.label(text="Export & Package → More tools: PyNifly export settings and presets.", icon='INFO')
 
         # ── Animation ────────────────────────────────────────────────────
         layout.separator()
@@ -1652,7 +1650,7 @@ class FO4_PT_LODCollisionPipeline(_FO4SubPanel):
         nif_box.label(text="Step 3 — pyNIF Export", icon='EXPORT')
         nif_box.label(text="Collision Source: Mesh_LOD3_COL", icon='DOT')
         nif_box.label(text="Mark collision-only (exclude from render)", icon='DOT')
-        nif_box.operator("fo4.copy_pynif_lod_settings", text="Copy LOD + Collision Settings", icon='COPYDOWN')
+        nif_box.label(text="Copy the LOD + Collision settings in Export & Package → More tools.", icon='INFO')
         nif_box.operator("fo4.copy_full_lod_pipeline", text="Copy Full Pipeline Checklist", icon='COPYDOWN')
 
         # ── BGSM file generator ─────────────────────────────────────────────
@@ -1728,8 +1726,7 @@ class FO4_PT_RiggedArmorPipeline(_FO4SubPanel):
         layout.separator()
         layout.label(text="Step 7 — pyNIF export (rigged settings):", icon='EXPORT')
         box = layout.box()
-        box.operator("fo4.copy_pynif_rigged_settings", text="Copy Rigged pyNIF Settings", icon='COPYDOWN')
-        box.operator("fo4.save_pynif_rigged_preset", text="Save Rigged Preset JSON", icon='FILE_TICK')
+        box.label(text="Export & Package → More tools: PyNifly export settings and presets.", icon='INFO')
         box.label(text="Skin weights and FO4 Seg groups are written automatically", icon='DOT')
 
         layout.separator()
@@ -2628,10 +2625,11 @@ class FO4_PT_GameAssetsLibraryPanel(_FO4SubPanel):
         )
         action_row.operator("fo4.import_fo4_asset_file", text="Import Asset", icon='IMPORT')
 
+        layout.operator_menu_enum("fo4.browse_game_asset_source", "source",
+                                  text="Check Game Asset Source", icon='VIEWZOOM')
         if fo4_game_assets:
             ready, _ = fo4_game_assets.FO4GameAssets.get_status()
             if ready:
-                fo4_box.operator("fo4.browse_fo4_assets", text="Browse FO4 Assets", icon='VIEWZOOM')
                 fo4_box.operator("fo4.extract_ba2_asset", text="Extract BA2 Asset…", icon='PACKAGE')
         else:
             fo4_box.label(text="fo4_game_assets module missing – reinstall add-on", icon='ERROR')
@@ -2654,10 +2652,8 @@ class FO4_PT_GameAssetsLibraryPanel(_FO4SubPanel):
                 path_row.prop(prefs_u, "unity_assets_path", text="Path")
             elif hasattr(context.scene, 'fo4_unity_assets_path'):
                 path_row.prop(context.scene, "fo4_unity_assets_path", text="Path")
-            path_row.operator("fo4.set_unity_assets_path", text="", icon='FILE_FOLDER')
 
             if ready:
-                unity_box.operator("fo4.browse_unity_assets", text="Browse Unity Assets", icon='VIEWZOOM')
                 unity_box.operator("fo4.import_unity_asset", text="Import Unity Asset", icon='IMPORT')
         else:
             unity_box.label(text="unity_game_assets module missing – reinstall add-on", icon='ERROR')
@@ -2680,10 +2676,8 @@ class FO4_PT_GameAssetsLibraryPanel(_FO4SubPanel):
                 path_row.prop(prefs_ue, "unreal_assets_path", text="Path")
             elif hasattr(context.scene, 'fo4_unreal_assets_path'):
                 path_row.prop(context.scene, "fo4_unreal_assets_path", text="Path")
-            path_row.operator("fo4.set_unreal_assets_path", text="", icon='FILE_FOLDER')
 
             if ready:
-                unreal_box.operator("fo4.browse_unreal_assets", text="Browse Unreal Assets", icon='VIEWZOOM')
                 unreal_box.operator("fo4.import_unreal_asset", text="Import Unreal Asset", icon='IMPORT')
         else:
             unreal_box.label(text="unreal_game_assets module missing – reinstall add-on", icon='ERROR')
@@ -3134,7 +3128,7 @@ class FO4_PT_ExportPanel(_FO4SubPanel):
         tri_row = tri_box.row(align=True)
         tri_row.enabled = bool(has_shape_keys)
         tri_row.scale_y = 1.3
-        tri_row.operator("fo4.export_tri_morphs", text="Export .tri Morphs", icon='EXPORT')
+        tri_row.operator_menu_enum("fo4.export_tri_morphs", "export_mode", text="Export .tri Morphs", icon='EXPORT')
 
 
 class FO4_PT_BatchProcessingPanel(_FO4SubPanel):
@@ -3186,12 +3180,7 @@ class FO4_PT_BatchProcessingPanel(_FO4SubPanel):
         sub = lod_box.column(align=True)
         sub.scale_y = 0.75
         sub.label(text="For LODs, use Stage 8 (LOD → Generate FO4 LOD Meshes).", icon='INFO')
-        sub.label(text="Batch collision uses each object's fo4_collision_type.", icon='BLANK1')
-        lod_box.separator()
-        row = lod_box.row()
-        row.enabled = len(selected_meshes) > 0
-        row.scale_y = 1.2
-        row.operator("fo4.batch_generate_collision", text="Batch Generate Collision", icon='MESH_ICOSPHERE')
+        sub.label(text="For batch collision, use Stage 6 → Generate Collision → Scope: Batch.", icon='INFO')
 
         # Tips
         tips_box = layout.box()
@@ -4307,21 +4296,15 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
         _draw_game_path_box(layout, context)
 
         other_paths = layout.box()
-        other_paths.label(text="Other Asset Paths", icon="FILE_FOLDER")
+        other_paths.label(text="Game Asset Paths", icon="FILE_FOLDER")
         if prefs is not None:
-            row = other_paths.row(align=True)
-            row.prop(prefs, "unity_assets_path",  text="Unity Assets")
-            row.operator("fo4.set_unity_assets_path", text="", icon='FILE_FOLDER')
-            row = other_paths.row(align=True)
-            row.prop(prefs, "unreal_assets_path", text="Unreal Assets")
-            row.operator("fo4.set_unreal_assets_path", text="", icon='FILE_FOLDER')
+            other_paths.prop(prefs, "unity_assets_path", text="Unity Assets")
+            other_paths.prop(prefs, "unreal_assets_path", text="Unreal Assets")
         else:
-            row = other_paths.row(align=True)
-            row.prop(scene, "fo4_unity_assets_path",  text="Unity Assets")
-            row.operator("fo4.set_unity_assets_path", text="", icon='FILE_FOLDER')
-            row = other_paths.row(align=True)
-            row.prop(scene, "fo4_unreal_assets_path", text="Unreal Assets")
-            row.operator("fo4.set_unreal_assets_path", text="", icon='FILE_FOLDER')
+            other_paths.prop(scene, "fo4_unity_assets_path", text="Unity Assets")
+            other_paths.prop(scene, "fo4_unreal_assets_path", text="Unreal Assets")
+        other_paths.operator_menu_enum("fo4.choose_game_assets_path", "source",
+                                       text="Set Game Assets Folder", icon='FILE_FOLDER')
 
         # ── Tool Paths ────────────────────────────────────────────────────────
         tool_paths_box = layout.box()

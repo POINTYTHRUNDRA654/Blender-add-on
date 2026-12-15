@@ -8586,8 +8586,8 @@ class FO4_OT_OpenInUnwrap3D(Operator):
 
         msg = (
             f"Opened in Ultimate Unwrap3D: {fbx_path}. Edit UVs, then File > "
-            f"Export back over the same file, then run 'Reimport from "
-            f"Ultimate Unwrap3D'."
+            f"Export back over the same file, then choose "
+            f"'Reimport UVs from External Tool → Ultimate Unwrap3D'."
         )
         self.report({'INFO'}, msg)
         _notify(msg, 'INFO')
@@ -8624,7 +8624,7 @@ class FO4_OT_OpenInPackerIO(Operator):
 
     Exported with the same FBX axis convention already used elsewhere in
     this add-on's pipeline (-Z forward, Y up). After packing in Packer-IO,
-    export back over the SAME file path, then run 'Reimport from Packer-IO'
+    export back over the SAME file path, then choose 'Reimport UVs from External Tool → Packer-IO'
     back in Blender.
 
     Note: 3d-io also publish a free official Blender extension
@@ -8662,7 +8662,7 @@ class FO4_OT_OpenInPackerIO(Operator):
 
         msg = (
             f"Opened in Packer-IO: {fbx_path}. Pack UVs, export back over "
-            f"the same file, then run 'Reimport from Packer-IO'."
+            f"the same file, then choose 'Reimport UVs from External Tool → Packer-IO'."
         )
         self.report({'INFO'}, msg)
         _notify(msg, 'INFO')
@@ -11928,10 +11928,27 @@ class FO4_OT_GenerateCollisionMesh(Operator):
         description="Show batch selection and method-specific parameters",
         default=False,
     )
+    scope: EnumProperty(
+        name="Scope",
+        items=[
+            ('ACTIVE', "Active", "Use the chosen method on the active mesh"),
+            ('SELECTED', "Selected", "Use the chosen method on all selected meshes"),
+            ('BATCH', "Batch", "Use the existing batch convex hull workflow"),
+        ],
+        default='ACTIVE',
+    )
 
     def draw(self, context):
         layout = self.layout
+        layout.prop(self, "scope")
+        if self.scope == 'BATCH':
+            layout.prop(self, "use_per_object_type")
+            if not self.use_per_object_type:
+                layout.prop(self, "collision_type")
+            return
         layout.prop(self, "method")
+        if self.scope == 'SELECTED' and self.method in {'AUTO', 'CONVEX'}:
+            layout.prop(self, "use_per_object_type")
         if self.method in ('AUTO', 'CONVEX', 'EXACT_MESH', 'LOWEST_LOD'):
             layout.prop(self, "collision_type")
         if self.method == 'CONVEX':
@@ -11941,15 +11958,23 @@ class FO4_OT_GenerateCollisionMesh(Operator):
         elif self.method == 'COMPOUND':
             layout.prop(self, "num_parts")
 
-        layout.separator(factor=0.5)
-        layout.prop(self, "advanced_options", toggle=True, icon='PREFERENCES')
-        if self.advanced_options:
-            box = layout.box()
-            box.prop(self, "apply_to_selected")
-            if self.apply_to_selected and self.method in {'AUTO', 'CONVEX'}:
-                box.prop(self, "use_per_object_type")
+        if self.scope == 'ACTIVE':
+            layout.separator(factor=0.5)
+            layout.prop(self, "advanced_options", toggle=True, icon='PREFERENCES')
+            if self.advanced_options:
+                box = layout.box()
+                box.prop(self, "apply_to_selected")
+                if self.apply_to_selected and self.method in {'AUTO', 'CONVEX'}:
+                    box.prop(self, "use_per_object_type")
 
     def execute(self, context):
+        if self.scope == 'BATCH':
+            return bpy.ops.fo4.batch_generate_collision(
+                collision_type=self.collision_type,
+                use_per_object_type=self.use_per_object_type,
+            )
+
+        apply_to_selected = self.apply_to_selected or self.scope == 'SELECTED'
         selected_meshes = [o for o in context.selected_objects if o.type == 'MESH']
         obj = context.active_object
         if not obj or obj.type != 'MESH':
@@ -11959,7 +11984,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
                 self.report({'ERROR'}, "No mesh object selected")
                 return {'CANCELLED'}
 
-        if self.apply_to_selected and self.method == 'CONVEX' and selected_meshes:
+        if apply_to_selected and self.method == 'CONVEX' and selected_meshes:
             ok, (msg, warn) = _run_batch_collision_shared(
                 selected_meshes,
                 context,
@@ -11974,7 +11999,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
             _notify(msg, 'WARNING' if warn else 'INFO')
             return {'FINISHED'}
 
-        targets = selected_meshes if (self.apply_to_selected and selected_meshes) else [obj]
+        targets = selected_meshes if (apply_to_selected and selected_meshes) else [obj]
 
         if self.method == 'AUTO':
             reports = []
@@ -11982,7 +12007,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
             for target in targets:
                 context.view_layer.objects.active = target
                 collision_type = self.collision_type
-                if self.apply_to_selected and self.use_per_object_type:
+                if apply_to_selected and self.use_per_object_type:
                     collision_type = mesh_helpers.MeshHelpers.resolve_collision_type(
                         getattr(target, 'fo4_collision_type', collision_type), collision_type)
                 ok, (msg, warn) = _run_auto_collision_single(
@@ -12324,13 +12349,11 @@ class FO4_OT_CreateVegetationPreset(Operator):
                           icon='INFO')
                 sub = box.column(align=True)
                 sub.scale_y = 0.8
-                sub.label(text="Set FO4 Data Folder in any Fallout 4 panel,",
+                sub.label(text="Use Set Game Assets Folder → Fallout 4 Data in Setup.",
                           icon='DOT')
-                sub.label(text="then click Create again to import the real mesh.",
+                sub.label(text="Then click Create again to import the real mesh.",
                           icon='DOT')
                 sub.prop(context.scene, "fo4_assets_path", text="Data Folder")
-                sub.operator("fo4.set_fo4_assets_path", text="Browse…",
-                             icon='FILE_FOLDER')
         except Exception:
             pass
 
@@ -17863,6 +17886,15 @@ class FO4_OT_ExportTRIMorphs(Operator):
     bl_label  = "Export .tri Morphs"
     bl_options = {'REGISTER'}
 
+    export_mode: EnumProperty(
+        name="Mode",
+        items=[
+            ('DIRECT', "TRI Export / BodySlide Options", "Export shape keys with basis and optional BodySlide XML settings"),
+            ('PIPELINE', "TRI Export Pipeline", "Run the full TRI pipeline with standard morph settings"),
+        ],
+        default='DIRECT',
+    )
+
     filepath: StringProperty(
         name="File Path",
         description="Output .tri file path",
@@ -17894,6 +17926,10 @@ class FO4_OT_ExportTRIMorphs(Operator):
     )
 
     def execute(self, context):
+        if self.export_mode == 'PIPELINE':
+            result = bpy.ops.fo4.pipeline_tri_morphs('EXEC_DEFAULT', filepath=self.filepath)
+            return {'FINISHED'} if 'RUNNING_MODAL' in result else result
+
         if not tri_export_helpers:
             self.report({'ERROR'}, "tri_export_helpers module not available")
             return {'CANCELLED'}
@@ -17925,6 +17961,10 @@ class FO4_OT_ExportTRIMorphs(Operator):
         return {'CANCELLED'}
 
     def invoke(self, context, event):
+        if self.export_mode == 'PIPELINE':
+            result = bpy.ops.fo4.pipeline_tri_morphs('INVOKE_DEFAULT', filepath=self.filepath)
+            return {'FINISHED'} if 'RUNNING_MODAL' in result else result
+
         if not tri_export_helpers:
             self.report({'ERROR'}, "tri_export_helpers module not available")
             return {'CANCELLED'}
