@@ -376,7 +376,7 @@ general review, the text box for a specific question.
 **Buttons:**
 - **Import Asset** — opens a file browser for NIF, FBX, OBJ, GLB/glTF and images.
 - **Scan / Refresh** — indexes assets in your library folders.
-- **Browse FO4 Assets** — opens the indexed Fallout 4 asset browser.
+- **Check Game Asset Source → Fallout 4** — reports whether the Fallout 4 asset source is available.
 
 **Mod output folder structure (auto-created):**
 ```

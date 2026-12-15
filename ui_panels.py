@@ -713,7 +713,6 @@ def _draw_game_path_box(layout, context):
         root_row.prop(scene, "fo4_assets_path", text="Data")
     else:
         root_row.label(text="(open Preferences to set path)", icon='INFO')
-    root_row.operator("fo4.set_fo4_assets_path", text="", icon='FILE_FOLDER')
 
     # ── Individual sub-path rows ──────────────────────────────────────────────
     sub_box = box.box()
@@ -1196,11 +1195,13 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
         row = uv_box.row(align=True)
         row.enabled = bool(has_mesh)
         row.operator("fo4.open_in_unwrap3d", text="Open in Unwrap3D", icon='UV_DATA')
-        row.operator("fo4.reimport_from_unwrap3d", text="Reimport", icon='IMPORT')
         row = uv_box.row(align=True)
         row.enabled = bool(has_mesh)
         row.operator("fo4.open_in_packerio", text="Open in Packer-IO", icon='UV_DATA')
-        row.operator("fo4.reimport_from_packerio", text="Reimport", icon='IMPORT')
+        row = uv_box.row()
+        row.enabled = bool(has_mesh)
+        row.operator_menu_enum("fo4.reimport_external_uvs", "source",
+                               text="Reimport UVs from External Tool", icon='IMPORT')
         uv_box.separator()
         uv_box.label(text="Wrap a Photo onto the Mesh:", icon='FORWARD')
         row = uv_box.row(align=True)
@@ -2633,10 +2634,11 @@ class FO4_PT_GameAssetsLibraryPanel(_FO4SubPanel):
         )
         action_row.operator("fo4.import_fo4_asset_file", text="Import Asset", icon='IMPORT')
 
+        layout.operator_menu_enum("fo4.browse_game_asset_source", "source",
+                                  text="Check Game Asset Source", icon='VIEWZOOM')
         if fo4_game_assets:
             ready, _ = fo4_game_assets.FO4GameAssets.get_status()
             if ready:
-                fo4_box.operator("fo4.browse_fo4_assets", text="Browse FO4 Assets", icon='VIEWZOOM')
                 fo4_box.operator("fo4.extract_ba2_asset", text="Extract BA2 Asset…", icon='PACKAGE')
         else:
             fo4_box.label(text="fo4_game_assets module missing – reinstall add-on", icon='ERROR')
@@ -2659,10 +2661,8 @@ class FO4_PT_GameAssetsLibraryPanel(_FO4SubPanel):
                 path_row.prop(prefs_u, "unity_assets_path", text="Path")
             elif hasattr(context.scene, 'fo4_unity_assets_path'):
                 path_row.prop(context.scene, "fo4_unity_assets_path", text="Path")
-            path_row.operator("fo4.set_unity_assets_path", text="", icon='FILE_FOLDER')
 
             if ready:
-                unity_box.operator("fo4.browse_unity_assets", text="Browse Unity Assets", icon='VIEWZOOM')
                 unity_box.operator("fo4.import_unity_asset", text="Import Unity Asset", icon='IMPORT')
         else:
             unity_box.label(text="unity_game_assets module missing – reinstall add-on", icon='ERROR')
@@ -2685,10 +2685,8 @@ class FO4_PT_GameAssetsLibraryPanel(_FO4SubPanel):
                 path_row.prop(prefs_ue, "unreal_assets_path", text="Path")
             elif hasattr(context.scene, 'fo4_unreal_assets_path'):
                 path_row.prop(context.scene, "fo4_unreal_assets_path", text="Path")
-            path_row.operator("fo4.set_unreal_assets_path", text="", icon='FILE_FOLDER')
 
             if ready:
-                unreal_box.operator("fo4.browse_unreal_assets", text="Browse Unreal Assets", icon='VIEWZOOM')
                 unreal_box.operator("fo4.import_unreal_asset", text="Import Unreal Asset", icon='IMPORT')
         else:
             unreal_box.label(text="unreal_game_assets module missing – reinstall add-on", icon='ERROR')
@@ -4312,21 +4310,15 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
         _draw_game_path_box(layout, context)
 
         other_paths = layout.box()
-        other_paths.label(text="Other Asset Paths", icon="FILE_FOLDER")
+        other_paths.label(text="Game Asset Paths", icon="FILE_FOLDER")
         if prefs is not None:
-            row = other_paths.row(align=True)
-            row.prop(prefs, "unity_assets_path",  text="Unity Assets")
-            row.operator("fo4.set_unity_assets_path", text="", icon='FILE_FOLDER')
-            row = other_paths.row(align=True)
-            row.prop(prefs, "unreal_assets_path", text="Unreal Assets")
-            row.operator("fo4.set_unreal_assets_path", text="", icon='FILE_FOLDER')
+            other_paths.prop(prefs, "unity_assets_path", text="Unity Assets")
+            other_paths.prop(prefs, "unreal_assets_path", text="Unreal Assets")
         else:
-            row = other_paths.row(align=True)
-            row.prop(scene, "fo4_unity_assets_path",  text="Unity Assets")
-            row.operator("fo4.set_unity_assets_path", text="", icon='FILE_FOLDER')
-            row = other_paths.row(align=True)
-            row.prop(scene, "fo4_unreal_assets_path", text="Unreal Assets")
-            row.operator("fo4.set_unreal_assets_path", text="", icon='FILE_FOLDER')
+            other_paths.prop(scene, "fo4_unity_assets_path", text="Unity Assets")
+            other_paths.prop(scene, "fo4_unreal_assets_path", text="Unreal Assets")
+        other_paths.operator_menu_enum("fo4.choose_game_assets_path", "source",
+                                       text="Set Game Assets Folder", icon='FILE_FOLDER')
 
         # ── Tool Paths ────────────────────────────────────────────────────────
         tool_paths_box = layout.box()

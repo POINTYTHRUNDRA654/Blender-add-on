@@ -155,8 +155,7 @@ MOVE = [   # inside each stage: the order the work is done (Billy 2026-12-15: "m
 # stage idname -> operator idnames drawn in that stage's closed "More tools" panel (label = the operator's own).
 MORE_TOOLS = {
     "FO4_PT_stage_1_get_mesh": [
-        "fo4.convert_ue5_asset", "fo4.batch_convert_ue5_folder",
-        "fo4.convert_unity_asset", "fo4.batch_convert_unity_folder",
+        "fo4.convert_external_asset",
         "fo4.check_all_imageto3d", "fo4.suggest_imageto3d_method", "fo4.show_imageto3d_comparison",
         "fo4.import_get3d_mesh", "fo4.optimize_get3d_mesh", "fo4.check_get3d_installation",
         "fo4.learn_from_edits", "fo4.apply_learned_adjustments", "fo4.show_evolution_stats",
@@ -195,6 +194,15 @@ MORE_TOOLS_MENUS = {
 _FRONT = "a mode of its stage front door (parity-checked in the 12-14 stage merges)"
 # Registered buttons that deliberately have no button of their own, with the reason (2026-12-15).
 NOT_DRAWN = {
+    **{op: "a mode of Set Game Assets Folder" for op in (
+        "fo4.set_fo4_assets_path", "fo4.set_unity_assets_path", "fo4.set_unreal_assets_path")},
+    **{op: "a mode of Check Game Asset Source" for op in (
+        "fo4.browse_fo4_assets", "fo4.browse_unity_assets", "fo4.browse_unreal_assets")},
+    "fo4.reimport_from_packerio": "a mode of Reimport UVs from External Tool",
+    "fo4.reimport_from_unwrap3d": "a mode of Reimport UVs from External Tool",
+    **{op: "a mode of Convert External Assets to FO4" for op in (
+        "fo4.convert_ue5_asset", "fo4.convert_unity_asset",
+        "fo4.batch_convert_ue5_folder", "fo4.batch_convert_unity_folder")},
     # modes of the stage front doors
     **{k: _FRONT + ": Prepare Wind (Inspector Auto / All Modes)" for k in (
         "fo4.apply_wind_animation", "fo4.batch_apply_wind_animation", "fo4.batch_auto_weight_paint",

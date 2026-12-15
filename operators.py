@@ -8586,8 +8586,8 @@ class FO4_OT_OpenInUnwrap3D(Operator):
 
         msg = (
             f"Opened in Ultimate Unwrap3D: {fbx_path}. Edit UVs, then File > "
-            f"Export back over the same file, then run 'Reimport from "
-            f"Ultimate Unwrap3D'."
+            f"Export back over the same file, then choose "
+            f"'Reimport UVs from External Tool → Ultimate Unwrap3D'."
         )
         self.report({'INFO'}, msg)
         _notify(msg, 'INFO')
@@ -8624,7 +8624,7 @@ class FO4_OT_OpenInPackerIO(Operator):
 
     Exported with the same FBX axis convention already used elsewhere in
     this add-on's pipeline (-Z forward, Y up). After packing in Packer-IO,
-    export back over the SAME file path, then run 'Reimport from Packer-IO'
+    export back over the SAME file path, then choose 'Reimport UVs from External Tool → Packer-IO'
     back in Blender.
 
     Note: 3d-io also publish a free official Blender extension
@@ -8662,7 +8662,7 @@ class FO4_OT_OpenInPackerIO(Operator):
 
         msg = (
             f"Opened in Packer-IO: {fbx_path}. Pack UVs, export back over "
-            f"the same file, then run 'Reimport from Packer-IO'."
+            f"the same file, then choose 'Reimport UVs from External Tool → Packer-IO'."
         )
         self.report({'INFO'}, msg)
         _notify(msg, 'INFO')
@@ -12324,13 +12324,11 @@ class FO4_OT_CreateVegetationPreset(Operator):
                           icon='INFO')
                 sub = box.column(align=True)
                 sub.scale_y = 0.8
-                sub.label(text="Set FO4 Data Folder in any Fallout 4 panel,",
+                sub.label(text="Use Set Game Assets Folder → Fallout 4 Data in Setup.",
                           icon='DOT')
-                sub.label(text="then click Create again to import the real mesh.",
+                sub.label(text="Then click Create again to import the real mesh.",
                           icon='DOT')
                 sub.prop(context.scene, "fo4_assets_path", text="Data Folder")
-                sub.operator("fo4.set_fo4_assets_path", text="Browse…",
-                             icon='FILE_FOLDER')
         except Exception:
             pass
 
