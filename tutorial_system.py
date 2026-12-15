@@ -46,7 +46,10 @@ def _step(title, order, text, panel=None, button=None):
 
     lines = [f"“{STAGES[order - 1][1]}”"]
     if panel:
-        lines.append(f"Open “{panel}”.")
+        # compact view (2026-12-15): a stage's detailed panels are folded under its All tools section
+        # (Setup, stage 11, is not folded)
+        where = "" if order == 11 else " (inside this stage's All tools section)"
+        lines.append(f"Open “{panel}”{where}.")
     if button:
         lines.append(f"Click “{button}”.")
     lines.append(text)
@@ -56,6 +59,8 @@ def _step(title, order, text, panel=None, button=None):
 def create_layout_tutorial():
     steps = [
         _step("Get a mesh", 1,
+              "Each stage shows its main buttons first. Its detailed panels are folded under All tools, "
+              "and rarely used buttons are under More tools. "
               "Import an existing Fallout 4 asset. For FBX, OBJ or GLB, use Blender's File > Import. "
               "To build a mesh from scratch, press Shift+A.",
               "Game Assets & Library", "Import Asset"),
@@ -69,7 +74,7 @@ def create_layout_tutorial():
         _step("Clean and reduce", 3,
               "Apply scale with Ctrl+A > Scale. Use “Clean / Repair Mesh” for geometry issues. "
               "Enable “Keep Texture” to bake from the saved original each time you run Smart Decimate. "
-              "Use F3 > “Forget Decimate Source” to start from the current mesh on your next run.",
+              "Use More tools > “Forget Decimate Source” to start from the current mesh on your next run.",
               button="Reduce / Decimate (Smart)"),
         _step("Set up UVs and textures", 4,
               "If you need UVs, use “UV & Texture Kit” > “Auto Unwrap”. "
