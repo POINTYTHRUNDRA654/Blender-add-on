@@ -11661,8 +11661,42 @@ def _run_custom_collision_single(obj, collision_type='BUILDING'):
         return False, (f"Failed to generate custom collision: {str(e)}", False), None
 
 
+def _run_auto_collision_single(obj, collision_type, simplify_ratio, num_parts):
+    from .case_ledger import is_flagged
+    from .mesh_inspector import BodyType, inspect_mesh
+
+    geometry = inspect_mesh(obj, details=False, source="collision")
+    case = f"{obj.name}: {geometry.body_type.value}"
+    if is_flagged(geometry.body_type.value, geometry.confidence):
+        ok, (msg, _warn), _hull = _run_convex_collision_single(obj, simplify_ratio, collision_type)
+        return ok, (f"{case} (not covered yet) → Convex Hull (legacy). {msg}", True)
+    if geometry.body_type == BodyType.CARDS_ONLY:
+        return True, (f"{case} → No new collision (vanilla grass rule)", False)
+    if collision_type in {'NONE', 'GRASS', 'MUSHROOM'}:
+        ok, (msg, warn), _hull = _run_convex_collision_single(obj, simplify_ratio, collision_type)
+        return ok, (f"{case} → No new collision. {msg}", warn)
+    # Claude 2026-12-14 review: a SOLID_3D mesh keeps EVERY proven shape rule of the existing path (stalk + blades,
+    # mushroom pieces, tree woody core, arching roots, building skin, loose pieces) - exactly what Convex Hull does
+    # today. Auto only adds what the Inspector knows that the old path did not (cards only / body with cards).
+    if geometry.body_type != BodyType.SOLID_WITH_CARDS:
+        ok, (msg, warn), _hull = _run_convex_collision_single(obj, simplify_ratio, collision_type)
+        return ok, (f"{case} → existing shape rules (same as Convex Hull). {msg}", warn)
+
+    try:
+        hull = mesh_helpers.MeshHelpers.add_collision_mesh(
+            obj, simplify_ratio=simplify_ratio, collision_type=collision_type,
+            auto_geometry=geometry, auto_compound_parts=num_parts)
+    except Exception as exc:
+        return False, (f"{case}: collision generation failed: {exc}", False)
+    if hull is None:
+        return False, (f"{case}: collision generation produced no hull", False)
+    count = obj.get("fo4_collision_pieces", 1)
+    method = hull.get("fo4_collision_auto_method", "Body only (cards excluded) + existing shape rules")
+    return True, (f"{case} → {method} ({count} hull(s))", False)
+
+
 class FO4_OT_GenerateCollisionMesh(Operator):
-    """Unified Stage 6 collision front door: Convex Hull, Exact Mesh, Multi-Piece Convex, Compound Hulls, From Lowest LOD, or Batch."""
+    """Inspect the mesh to choose collision automatically, or choose a method explicitly."""
     bl_idname = "fo4.generate_collision_mesh"
     bl_label = "Generate Collision Mesh"
     bl_options = {'REGISTER', 'UNDO'}
@@ -11675,8 +11709,9 @@ class FO4_OT_GenerateCollisionMesh(Operator):
             ('MULTI_CONVEX', "Multi-Piece Convex (Furniture / Foliage)", "Split disconnected/clustered geometry into multiple UCX_ pieces"),
             ('COMPOUND', "Compound Hulls (Parts)", "Multi-part convex hulls (VHACD via trimesh if installed, or box-split)"),
             ('LOWEST_LOD', "From Lowest LOD", "Build convex hull from existing LOD4/LOD3 mesh if present"),
+            ('AUTO', "Auto (from Inspect Mesh)", "Inspect each mesh and choose collision for its geometry"),
         ],
-        default='CONVEX',
+        default='AUTO',
     )
     simplify_ratio: FloatProperty(
         name="Simplification",
@@ -11724,7 +11759,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
     def draw(self, context):
         layout = self.layout
         layout.prop(self, "method")
-        if self.method in ('CONVEX', 'EXACT_MESH', 'LOWEST_LOD'):
+        if self.method in ('AUTO', 'CONVEX', 'EXACT_MESH', 'LOWEST_LOD'):
             layout.prop(self, "collision_type")
         if self.method == 'CONVEX':
             layout.prop(self, "simplify_ratio")
@@ -11738,7 +11773,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
         if self.advanced_options:
             box = layout.box()
             box.prop(self, "apply_to_selected")
-            if self.apply_to_selected and self.method == 'CONVEX':
+            if self.apply_to_selected and self.method in {'AUTO', 'CONVEX'}:
                 box.prop(self, "use_per_object_type")
 
     def execute(self, context):
@@ -11767,6 +11802,27 @@ class FO4_OT_GenerateCollisionMesh(Operator):
             return {'FINISHED'}
 
         targets = selected_meshes if (self.apply_to_selected and selected_meshes) else [obj]
+
+        if self.method == 'AUTO':
+            reports = []
+            any_warn = False
+            for target in targets:
+                context.view_layer.objects.active = target
+                collision_type = self.collision_type
+                if self.apply_to_selected and self.use_per_object_type:
+                    collision_type = mesh_helpers.MeshHelpers.resolve_collision_type(
+                        getattr(target, 'fo4_collision_type', collision_type), collision_type)
+                ok, (msg, warn) = _run_auto_collision_single(
+                    target, collision_type, self.simplify_ratio, self.num_parts)
+                if not ok:
+                    self.report({'ERROR'}, msg)
+                    return {'CANCELLED'}
+                reports.append(msg)
+                any_warn = any_warn or warn
+            message = " | ".join(reports)
+            self.report({'WARNING'} if any_warn else {'INFO'}, message)
+            _notify(message, 'WARNING' if any_warn else 'INFO')
+            return {'FINISHED'}
 
         if self.method == 'CONVEX':
             last_msg = ""

@@ -40,10 +40,10 @@ stages 1–9 in order and skip the stages your asset does not need. Use
 - **Smart Material Setup (Std / HD / Veg / Folder)** offers **Standard FO4
   Material**, **HD PBR (4K + Glow)**, **Vegetation (Alpha Clip + Two-Sided)**
   and **Auto-Load from Texture Folder**.
-- **Generate Collision** offers **Convex Hull (Auto)**, **Exact Mesh
-  (Openings / Caves)**, **Multi-Piece Convex (Furniture / Foliage)**,
-  **Compound Hulls (Parts)** and **From Lowest LOD**. For batch work, enable
-  **Apply to Selected Meshes** in **Advanced Options**.
+- **Generate Collision** defaults to **Auto (from Inspect Mesh)**. It
+  measures the mesh, chooses a method and reports the detected case. You
+  can choose a specific method from the same dialog. For batch work,
+  enable **Apply to Selected Meshes** in **Advanced Options**.
 - **Prepare Wind (auto)** keeps a solid 3D plant's base still and increases
   sway toward its tip. On a solid body with cards, the body stays still
   and the cards flutter. Cards-only plants use leaf-card wind.
@@ -143,6 +143,17 @@ For game assets, set the Fallout 4 Data path in **1. Get a Mesh > Game Assets & 
 
 ### Collision tools in stage 6
 
+- **Generate Collision > Auto (from Inspect Mesh)** — solid meshes get
+  exactly the proven Convex Hull rules (one hull per loose piece, mushroom
+  clumps, the stalk-and-blades case with open leaf ends, tree woody core).
+  A solid body with leaf cards gets the same rules on the body only: the
+  cards are left out of the collision. Cards-only meshes get no new
+  collision, like vanilla card plants. The explicit methods (Convex Hull,
+  Exact Mesh, Multi-Piece Convex, Compound Hulls, From Lowest LOD) are
+  still in the same dialog.
+  Thin shells, mixed shapes and low-confidence results use the legacy
+  convex method and report “not covered yet”. Review the result before
+  exporting, especially when an opening needs to stay passable.
 - **Generate Collision > Convex Hull (Auto)** — creates a UCX_meshname convex-hull collision
   shape. *Required for static props to be solid in-game.* A convex hull
   seals every concavity shut, so it's wrong for anything with a real
