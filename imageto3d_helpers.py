@@ -14,6 +14,22 @@ import shutil
 import time
 from pathlib import Path
 
+def _report_torch_load_problem(exc):
+    """Say plainly when PyTorch is installed but broken (2026-12-15 silent-failure audit).
+    A missing PyTorch (ImportError) stays quiet as before; anything else is printed once per kind."""
+    if isinstance(exc, ImportError) and "partially initialized" not in str(exc):
+        return
+    key = type(exc).__name__
+    if key in _TORCH_PROBLEMS_SEEN:
+        return
+    _TORCH_PROBLEMS_SEEN.add(key)
+    print(f"[FO4] PyTorch is installed but failed to load ({key}: {str(exc)[:160]}). "
+          "Treating it as not available. Fix: Setup & Status > PyTorch, or reinstall PyTorch.")
+
+
+_TORCH_PROBLEMS_SEEN = set()
+
+
 class ImageTo3DHelpers:
     """Helper functions for various image-to-3D solutions"""
 
@@ -116,7 +132,8 @@ class ImageTo3DHelpers:
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -297,7 +314,8 @@ class ImageTo3DHelpers:
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -615,7 +633,8 @@ See README.md for Fallout 4 modding guide.
                     return True
             
             return False
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             return False
     
     @staticmethod
@@ -636,7 +655,8 @@ See README.md for Fallout 4 modding guide.
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -883,7 +903,8 @@ See NVIDIA_RESOURCES.md for detailed setup instructions.
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -938,7 +959,8 @@ See NVIDIA_RESOURCES.md for detailed setup instructions.
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -1382,7 +1404,8 @@ See NVIDIA_RESOURCES.md for more AI tools.
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -1858,7 +1881,8 @@ See NVIDIA_RESOURCES.md for all AI tools.
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -2504,7 +2528,8 @@ See NVIDIA_RESOURCES.md for all AI tools.
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -2569,7 +2594,8 @@ See NVIDIA_RESOURCES.md for all AI tools.
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -3202,7 +3228,8 @@ See NVIDIA_RESOURCES.md for all AI tools.
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         
@@ -3301,7 +3328,8 @@ See NVIDIA_RESOURCES.md for all AI tools.
             import torch
             has_torch = True
             cuda_available = torch.cuda.is_available()
-        except (ImportError, OSError):
+        except Exception as _torch_exc:  # 2026-12-15: a broken PyTorch raised past (ImportError, OSError)
+            _report_torch_load_problem(_torch_exc)
             has_torch = False
             cuda_available = False
         

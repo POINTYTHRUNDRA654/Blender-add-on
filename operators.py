@@ -8862,8 +8862,10 @@ class FO4_OT_RebakeTextureToNewUV(Operator):
             if prev_vector_link_socket is not None:
                 try:
                     links.new(prev_vector_link_socket, src_tex_node.inputs['Vector'])
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    # 2026-12-15 silent-failure audit: the tiling/offset setup would be lost - say so
+                    self.report({'WARNING'}, f"Could not reconnect the texture's Mapping/Vector input ({_exc}); "
+                                "re-link it in the Shader Editor or its tiling/offset is lost")
 
         if not bake_ok:
             return {'CANCELLED'}
@@ -13889,8 +13891,11 @@ class FO4_OT_CheckAgainstGame(Operator):
                 and animation_helpers is not None):
             try:
                 _alphas = list(animation_helpers._read_wind_color_alpha_per_vertex(obj).values())
-            except Exception:
+            except Exception as _exc:
                 _alphas = None
+                # 2026-12-15 silent-failure audit: say the invisible-trunk check did not run, never pass it silently
+                findings.append((gr.WARN, f"{obj.name}: could not read the wind vertex alpha ({_exc}); the "
+                                 "'parts invisible in game' check was skipped - check the Wind colour layer"))
             if _alphas:
                 _low = sum(1 for a in _alphas if a < 0.5)
                 if _low:
