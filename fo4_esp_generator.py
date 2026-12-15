@@ -681,6 +681,31 @@ class FO4_OT_GenerateESP(bpy.types.Operator):
     bl_label   = "Generate ESP from Scene"
     bl_options = {'REGISTER'}
 
+    data_action: bpy.props.EnumProperty(
+        name="Game Data Action",
+        description="Unified Stage 10 Game Data front door — generate ESP/xEdit or run another Game Data exporter",
+        items=[
+            ('ESP', "Generate ESP + xEdit Script from Scene",
+             "Write binary .esp (and optional .pas xEdit script) from selected scene objects"),
+            ('WORKSHOP_STUBS', "Generate Workshop COBJ Stubs",
+             "Write Settlement Workshop COBJ menu stubs"),
+            ('WORKSHOP_BATCH', "Batch Export Selected as Workshop Objects",
+             "Export selected objects as Workshop NIFs + STAT/COBJ xEdit script"),
+            ('SS2_PLOT', "Export Sim Settlements 2 Plot",
+             "Export tagged SS2 plot stages and spawn CSV"),
+            ('QUEST_EXPORT', "Export Quest Data",
+             "Export quest stages and objectives for Creation Kit"),
+            ('DIALOGUE_EXPORT', "Export Dialogue Tree",
+             "Export FO4 dialogue node tree to JSON + xEdit"),
+            ('PAPYRUS_GEN', "Generate Papyrus Script",
+             "Generate a Fallout 4 Papyrus (.psc) script from current settings"),
+            ('CK_CELL_EXPORT', "Export CK Cell Objects → NIF",
+             "Export Creation Kit cell objects as game-ready NIFs"),
+            ('COMPAT_CHECK', "Run Mod Compatibility Check",
+             "Scan for CBBE, skeleton, bone-limit, and slot conflicts"),
+        ],
+        default='ESP',
+    )
     output_dir: bpy.props.StringProperty(
         name="Output Folder", subtype='DIR_PATH', default="",
         description="Where to save the .esp file",
@@ -699,6 +724,24 @@ class FO4_OT_GenerateESP(bpy.types.Operator):
     )
 
     def execute(self, context):
+        act = self.data_action
+        if act != 'ESP':
+            _dispatch = {
+                'WORKSHOP_STUBS': lambda: bpy.ops.fo4.generate_workshop_stubs(
+                    output_dir=self.output_dir, plugin_name=self.plugin_name
+                ),
+                'WORKSHOP_BATCH': lambda: bpy.ops.fo4.batch_workshop_export(),
+                'SS2_PLOT': lambda: bpy.ops.fo4.export_ss2_plot(),
+                'QUEST_EXPORT': lambda: bpy.ops.fo4.export_quest_data('INVOKE_DEFAULT'),
+                'DIALOGUE_EXPORT': lambda: bpy.ops.fo4.export_dialogue_tree('INVOKE_DEFAULT'),
+                'PAPYRUS_GEN': lambda: bpy.ops.fo4.generate_papyrus_script(),
+                'CK_CELL_EXPORT': lambda: bpy.ops.fo4.export_ck_cell(mod_folder=self.output_dir),
+                'COMPAT_CHECK': lambda: bpy.ops.fo4.run_compatibility_check(),
+            }
+            fn = _dispatch.get(act)
+            if fn is not None:
+                return fn()
+
         out = bpy.path.abspath(self.output_dir) if self.output_dir else bpy.path.abspath("//")
         records = records_from_scene(out)
 

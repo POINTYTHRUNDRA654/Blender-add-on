@@ -225,6 +225,27 @@ class FO4_OT_GenerateNavMesh(bpy.types.Operator):
     bl_label   = "Generate NavMesh"
     bl_options = {'REGISTER', 'UNDO'}
 
+    nav_action: bpy.props.EnumProperty(
+        name="NavMesh Action",
+        description="Unified Stage 10 NavMesh front door — generate, helper plane, validate, decimate, or manage cover markers",
+        items=[
+            ('GENERATE', "Generate NavMesh from Selected",
+             "Auto-generate a FO4 navmesh from selected floor/ground objects"),
+            ('HELPER_PLANE', "Create NavMesh Helper Plane",
+             "Create a flat FO4 NavMesh helper plane"),
+            ('VALIDATE', "Validate NavMesh (Full CK Check)",
+             "Check boundaries, near-duplicates, flatness, and CK import rules"),
+            ('VALIDATE_LIMITS', "Validate NavMesh (FO4 Limits)",
+             "Check vertex/triangle limits and console summary"),
+            ('DECIMATE', "Decimate NavMesh to FO4 Limits",
+             "Reduce navmesh triangles under the 16,384 FO4 limit"),
+            ('ADD_COVER', "Add Cover Marker at Cursor",
+             "Place a FO4 combat cover marker at the 3D cursor"),
+            ('CLEAR_COVER', "Clear Cover Markers",
+             "Remove all FO4 cover markers from the scene"),
+        ],
+        default='GENERATE',
+    )
     max_slope: bpy.props.FloatProperty(
         name="Max Walkable Slope (°)", default=45.0, min=5.0, max=80.0,
     )
@@ -232,6 +253,20 @@ class FO4_OT_GenerateNavMesh(bpy.types.Operator):
     agent_radius: bpy.props.FloatProperty(name="Agent Radius", default=0.3)
 
     def execute(self, context):
+        act = self.nav_action
+        if act != 'GENERATE':
+            _dispatch = {
+                'HELPER_PLANE': lambda: bpy.ops.fo4.create_navmesh(),
+                'VALIDATE': lambda: bpy.ops.fo4.validate_navmesh(),
+                'VALIDATE_LIMITS': lambda: bpy.ops.fo4.validate_navmesh2(),
+                'DECIMATE': lambda: bpy.ops.fo4.decimate_navmesh(),
+                'ADD_COVER': lambda: bpy.ops.fo4.add_cover_marker(),
+                'CLEAR_COVER': lambda: bpy.ops.fo4.clear_cover_markers(),
+            }
+            fn = _dispatch.get(act)
+            if fn is not None:
+                return fn()
+
         objects = list(context.selected_objects) if context.selected_objects \
                   else [o for o in context.scene.objects if o.type == 'MESH']
         nav_obj, msg = generate_navmesh_from_scene(objects, self.agent_height,

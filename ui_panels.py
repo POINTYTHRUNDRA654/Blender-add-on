@@ -3299,18 +3299,12 @@ class FO4_PT_AutomationQuickPanel(_FO4SubPanel):
         mc_row.operator("fo4.generate_collision_mesh", text="Generate Collision", icon='MOD_PHYSICS')
         mc_row.operator("fo4.generate_multi_convex_collision", text="Multi-Piece", icon='MESH_ICOSPHERE')
 
-        # Navmesh validation
+        # NavMesh tools consolidated in Stage 10 (10. Game Data → NavMesh Generator)
         nav_box = layout.box()
-        nav_box.label(text="NavMesh Validation", icon='GRID')
+        nav_box.label(text="NavMesh", icon='GRID')
         nav_col = nav_box.column(align=True)
-        nav_col.scale_y = 0.8
-        nav_col.label(text="Check navmesh for CK import compatibility", icon='INFO')
-        nav_row = nav_box.row(align=True)
-        nav_row.enabled = bool(obj and obj.type == 'MESH')
-        nav_row.operator("fo4.validate_navmesh", text="Validate NavMesh", icon='CHECKMARK')
-        fix_row = nav_box.row(align=True)
-        fix_row.enabled = bool(obj and obj.type == 'MESH')
-        fix_row.operator("fo4.decimate_navmesh", text="Fix: Reduce to FO4 Triangle Limit", icon='MOD_DECIM')
+        nav_col.scale_y = 0.78
+        nav_col.label(text="Use 10. Game Data → NavMesh for Generate, Validate & Decimate.", icon='INFO')
 
         # Smart material
         box = layout.box()
@@ -5373,8 +5367,9 @@ class FO4_PT_NavMeshPanel(_FO4SubPanel):
         gen.operator("fo4.generate_navmesh", text="Generate NavMesh from Selected", icon='PLAY')
         box.separator(factor=0.3)
         val = box.row(align=True); val.enabled = obj is not None and obj.type == 'MESH'
-        val.operator("fo4.validate_navmesh2", text="Validate",  icon='CHECKMARK')
-        val.operator("fo4.decimate_navmesh",  text="Decimate",  icon='MOD_DECIM')
+        val.operator("fo4.validate_navmesh",  text="CK Validate", icon='CHECKMARK')
+        val.operator("fo4.validate_navmesh2", text="Limits",      icon='INFO')
+        val.operator("fo4.decimate_navmesh",  text="Decimate",    icon='MOD_DECIM')
         cover = box.box(); cover.label(text="Cover Markers", icon='ANCHOR_CENTER')
         row = cover.row(align=True)
         for ctype, label in [("LEFT","Left Cover"),("RIGHT","Right Cover"),

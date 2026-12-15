@@ -375,10 +375,12 @@ class FO4_PT_WorldBuildingPanel(_FO4SubPanel):
         box.label(text="Workshop/Settlement", icon='TOOL_SETTINGS')
         box.operator("fo4.create_workshop_object", text="Create Workshop Object", icon='ADD')
 
-        # Navigation
+        # Navigation (consolidated in 10. Game Data → NavMesh)
         box = layout.box()
         box.label(text="Navigation", icon='ORIENTATION_NORMAL')
-        box.operator("fo4.create_navmesh", text="Create NavMesh Helper", icon='MESH_GRID')
+        sub_nav = box.column(align=True)
+        sub_nav.scale_y = 0.78
+        sub_nav.label(text="Use 10. Game Data → NavMesh (Generate / Helper / Validate).", icon='INFO')
 
         # Lighting
         box = layout.box()

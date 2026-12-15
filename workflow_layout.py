@@ -58,7 +58,12 @@ STAGES = [
      [("fo4.validate_export", "Check Before Export", 'CHECKMARK'),
       ("fo4.export_mesh", "Export to Fallout 4 (NIF)", 'EXPORT')], "Write the NIF, batch export, package the mod."),
     ("FO4_PT_stage_10_game_data", "10. Game Data (Plugin, NPC, Quest, World)", 10, True,
-     [], "ESP, NPCs, quests, dialogue, Papyrus, cells, settlements, navmesh."),
+     [("fo4.generate_esp", "Generate ESP / Game Data", 'FILE_SCRIPT'),
+      ("fo4.generate_navmesh", "NavMesh (Generate / Validate / Decimate)", 'MOD_REMESH'),
+      ("fo4.create_quest_template", "Create Quest Template", 'BOOKMARKS'),
+      ("fo4.generate_papyrus_script", "Generate Papyrus Script", 'SCRIPT'),
+      ("fo4.run_compatibility_check", "Run Mod Compatibility Check", 'CHECKMARK')],
+     "One front door for ESP/xEdit, NavMesh, Quests, Papyrus, Cells & Settlements."),
     ("FO4_PT_stage_11_setup", "Setup, Tools & Help", 11, True,
      [], "Installers, external tools, integrations, logs, automation."),
 ]
