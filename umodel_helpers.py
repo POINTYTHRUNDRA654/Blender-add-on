@@ -38,6 +38,49 @@ else:
 _DOWNLOAD_PAGE = "https://www.gildor.org/en/projects/umodel"
 
 
+def _candidate_dirs():
+    """Usual places a hand-installed UModel lives (its zip unpacks to a 'umodel_win32' folder)."""
+    home = Path.home()
+    names = ("umodel_win32", "umodel_win64", "umodel", "UModel", "UEViewer")
+    roots = [Path(f"{d}:/") for d in "CDEFGH"] + [home / "Downloads", home / "Desktop", home / "Documents",
+                                                   Path("C:/Tools"), Path("D:/Tools"), Path("E:/Tools"),
+                                                   Path("C:/Program Files"), Path("C:/Program Files (x86)")]
+    out = [ADDON_ROOT / "tools" / "Blender-UE4-Importer"]
+    for r in roots:
+        out += [r / n for n in names]
+    out += [Path(f"{d}:/") for d in "CDE"]   # a loose umodel.exe at a drive root, last
+    return out
+
+
+_FOUND_CACHE = {"t": -1e9, "dir": None}
+
+
+def find_existing_install():
+    """First folder from _candidate_dirs() holding umodel.exe; one that also has SDL2.dll (UModel needs it to
+    start) is preferred over a loose exe. None when nothing is found. Cached for 60 s: panels call this on
+    every redraw and the search touches every drive."""
+    import time
+    now = time.monotonic()
+    if now - _FOUND_CACHE["t"] < 60.0:
+        return _FOUND_CACHE["dir"]
+    _FOUND_CACHE["t"] = now
+    _FOUND_CACHE["dir"] = _search_existing_install()
+    return _FOUND_CACHE["dir"]
+
+
+def _search_existing_install():
+    loose = None
+    for d in _candidate_dirs():
+        try:
+            if (d / _EXE_NAME).is_file():
+                if platform.system() != "Windows" or (d / "SDL2.dll").is_file():
+                    return d
+                loose = loose or d
+        except OSError:
+            continue
+    return loose
+
+
 def get_tool_dir():
     """Get the tool directory.
 
@@ -54,6 +97,17 @@ def get_tool_dir():
             p = Path(saved)
             if p.is_dir():
                 return p
+    except Exception:
+        pass
+
+    # Added 2026-12-15 (Billy: "I could have sworn this was installed"): UModel was on his PC in D:\umodel_win32
+    # (the folder its own zip unpacks to) but the add-on only looked in D:\blender_tools\umodel. When that folder
+    # has no umodel.exe, use an existing copy from the usual places. Prefs and a working default are unchanged.
+    try:
+        if not (DEFAULT_TOOL_DIR / _EXE_NAME).exists():
+            found = find_existing_install()
+            if found is not None:
+                return found
     except Exception:
         pass
 
@@ -81,7 +135,8 @@ def status() -> tuple[bool, str]:
     if tool_dir.exists():
         return False, f"UModel at {tool_dir} appears incomplete (missing {_EXE_NAME})"
 
-    return False, f"UModel not installed (will download to {tool_dir})"
+    return False, (f"UModel not found (also looked in the usual folders such as D:\\umodel_win32). "
+                   f"Install it to {tool_dir}, or set its folder in the add-on Preferences")
 
 
 def tool_path() -> str:

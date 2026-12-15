@@ -4544,6 +4544,36 @@ class TestMergedPresetListsInSync(unittest.TestCase):
         self.assertEqual(items, keys, "Advanced BGSM mode list differs from fo4_advanced_materials._PRESETS")
 
 
+class TestUModelFindsExistingInstall(unittest.TestCase):
+    """2026-12-15 (Billy: UModel was installed in D:\\umodel_win32, the add-on said 'not installed'): an existing
+    copy in a usual folder is used; a full copy (with SDL2.dll) beats a loose exe; nothing found -> None."""
+
+    def _load(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("umh_test", os.path.join(ADDON_DIR, "umodel_helpers.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+
+    def test_finds_full_copy_first(self):
+        import tempfile
+        from pathlib import Path
+        m = self._load()
+        with tempfile.TemporaryDirectory() as tmp:
+            loose, full, empty = Path(tmp, "loose"), Path(tmp, "umodel_win32"), Path(tmp, "empty")
+            for d in (loose, full, empty):
+                d.mkdir()
+            (loose / m._EXE_NAME).write_bytes(b"x")
+            (full / m._EXE_NAME).write_bytes(b"x")
+            (full / "SDL2.dll").write_bytes(b"x")
+            m._candidate_dirs = lambda: [empty, loose, full]
+            self.assertEqual(m._search_existing_install(), full)
+            m._candidate_dirs = lambda: [empty, loose]
+            self.assertEqual(m._search_existing_install(), loose)
+            m._candidate_dirs = lambda: [empty]
+            self.assertIsNone(m._search_existing_install())
+
+
 class TestCollisionTypeOrderKept(unittest.TestCase):
     """2026-12-15 (Large Mushroom added): Blender stores fo4_collision_type in .blend files by position, so the
     older types must keep their order and new types may only be added at the end."""
