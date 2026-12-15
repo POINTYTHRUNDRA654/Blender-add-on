@@ -11,6 +11,17 @@ How it works (Simplify phase, stage 0 = layout only; see H:\\Claude Work\\2026-1
   exactly as before. Nothing is deleted; a panel not listed below simply stays where it was.
 - Each stage panel shows the stage's main button(s) (existing operators, drawn only if registered).
 - Safety: if anything here fails, apply() is skipped and the old layout loads as before.
+
+Compact view (finish-line step 3, Claude 2026-12-15):
+- Each stage shows its hint + main buttons first. Its old panels are folded under ONE closed sub-panel
+  "All tools" (FO4_PT_stage_N_..._all), instead of a long list of panel headers. Draw code is still unchanged;
+  only the parent changes. If the "All tools" panel failed to register, the panels go straight under the stage.
+- Buttons that had no place in the sidebar (search-only, most never had a button) get one in a closed
+  "More tools" sub-panel at the end of the stage (MORE_TOOLS). Same operator, same defaults as F3 search.
+- NOT_DRAWN records, with the reason, every registered button that deliberately has no button of its own
+  (a mode of a stage front door, drawn in Preferences, an internal helper, or an older duplicate that was
+  taken off the sidebar on purpose). E:\\Tools\\AddonInventory\\coverage_check.py fails if a button is
+  in none of: a panel draw, a stage's main buttons, MORE_TOOLS, NOT_DRAWN.
 """
 import bpy
 
@@ -140,6 +151,90 @@ MOVE = [
 ]
 
 
+# ---- Compact view: homes for buttons that were reachable only through F3 search (2026-12-15) ----
+# stage idname -> operator idnames drawn in that stage's closed "More tools" panel (label = the operator's own).
+MORE_TOOLS = {
+    "FO4_PT_stage_1_get_mesh": [
+        "fo4.convert_ue5_asset", "fo4.batch_convert_ue5_folder",
+        "fo4.convert_unity_asset", "fo4.batch_convert_unity_folder",
+        "fo4.check_all_imageto3d", "fo4.suggest_imageto3d_method", "fo4.show_imageto3d_comparison",
+        "fo4.import_get3d_mesh", "fo4.optimize_get3d_mesh", "fo4.check_get3d_installation",
+        "fo4.learn_from_edits", "fo4.apply_learned_adjustments", "fo4.show_evolution_stats",
+        "fo4.show_hunyuan3d_info", "fo4.show_point_e_info", "fo4.show_shap_e_info",
+        "fo4.show_get3d_info", "fo4.show_gradio_info"],
+    "FO4_PT_stage_2_inspect": ["fo4.mossy_analyze_mesh"],
+    "FO4_PT_stage_3_clean": [
+        "fo4.forget_decimate_source", "fo4.separate_and_thicken_vegetation",
+        "fo4.open_cathedral_assets_optimizer"],
+    "FO4_PT_stage_4_uv_textures": [
+        "fo4.align_uv_to_texture", "fo4.detect_flipped_uvs", "fo4.fix_flipped_uv_islands",
+        "fo4.normalize_uv_bounds", "fo4.setup_normal_bake", "fo4.setup_ao_bake",
+        "fo4.pipeline_textures", "fo4.generate_and_apply_texture", "fo4.mossy_analyze_textures",
+        "fo4.copy_krea_preset", "fo4.generate_texture_stylegan2", "fo4.import_stylegan2_texture",
+        "fo4.check_stylegan2_installation", "fo4.show_stylegan2_info"],
+    "FO4_PT_stage_5_materials": [
+        "fo4.apply_advanced_material", "fo4.create_fo4_material_nodes", "fo4.save_bgsm_template",
+        "fo4.setup_carnivorous_plant_materials"],
+    "FO4_PT_stage_6_collision": ["fo4.apply_physics_preset"],
+    "FO4_PT_stage_7_wind_anim": [
+        "fo4.align_mesh_to_skeleton", "fo4.show_hymotion_info"],
+    "FO4_PT_stage_9_export": [
+        "fo4.pipeline_static_mesh", "fo4.pipeline_flora", "fo4.pipeline_weapon", "fo4.pipeline_tri_morphs",
+        "fo4.pipeline_full_mod", "fo4.pack_ba2", "fo4.prep_precombine", "fo4.analyze_assets",
+        "fo4.auto_process_all", "fo4.copy_pynif_settings", "fo4.save_pynif_preset"],
+    "FO4_PT_stage_10_game_data": ["fo4.full_ck_roundtrip", "fo4.pipeline_navmesh"],
+    "FO4_PT_stage_11_setup": [
+        "fo4.ask_mossy_setup_help", "fo4.install_collective_modding_toolkit",
+        "fo4.open_collective_modding_toolkit", "fo4.build_instantngp", "fo4.pull_original_to_desktop"],
+}
+# Enum pickers drawn as a dropdown in "More tools": stage -> [(operator, enum property, text)]
+MORE_TOOLS_MENUS = {
+    "FO4_PT_stage_1_get_mesh": [("fo4.copy_ai_prompt", "prompt_id", "Copy FO4 AI Prompt")],
+}
+
+_FRONT = "a mode of its stage front door (parity-checked in the 12-14 stage merges)"
+# Registered buttons that deliberately have no button of their own, with the reason (2026-12-15).
+NOT_DRAWN = {
+    # modes of the stage front doors
+    **{k: _FRONT + ": Prepare Wind (Inspector Auto / All Modes)" for k in (
+        "fo4.apply_wind_animation", "fo4.batch_apply_wind_animation", "fo4.batch_auto_weight_paint",
+        "fo4.batch_fix_wind_vertex_colors", "fo4.batch_generate_wind_weights", "fo4.batch_set_static_no_wind",
+        "fo4.fix_wind_vertex_colors", "fo4.generate_wind_weights", "fo4.set_static_no_wind",
+        "fo4.smart_wind_setup", "fo4.test_wind_deformation", "fo4.toggle_wind_preview",
+        "fo4.vegetation_wind_setup", "fo4.weld_wind_seams", "fo4.scan_wind_readiness")},
+    **{k: _FRONT + ": Inspect & Check Mesh" for k in (
+        "fo4.analyze_mesh_quality", "fo4.validate_mesh", "fo4.validate_uv_for_export",
+        "fo4.validate_skeleton_weights")},
+    **{k: _FRONT + ": Generate Collision" for k in (
+        "fo4.add_custom_collision", "fo4.add_compound_collision", "fo4.collision_from_lowest_lod")},
+    **{k: _FRONT + ": Clean / Reduce" for k in ("fo4.optimize_mesh", "fo4.decimate_to_fo4")},
+    **{k: _FRONT + ": Export" for k in ("fo4.export_mesh_with_collision", "fo4.export_scene_as_nif")},
+    **{k: _FRONT + ": Setup FO4 Textures / AI Upscale" for k in (
+        "fo4.check_realesrgan_installation", "fo4.setup_hd_material", "fo4.upscale_krea_legacy",
+        "fo4.upscale_texture")},
+    **{k: _FRONT + ": Generate 3D Mesh / Image to Plane" for k in ("fo4.image_to_mesh_fo4",)},
+    "fo4.create_navmesh": _FRONT + ": NavMesh (Generate / Validate / Decimate)",
+    # drawn outside the Fallout 4 tab panels
+    "fo4.check_for_update": "drawn in the add-on Preferences (updater box)",
+    "fo4.detect_gpus": "drawn by gpu_manager's GPU box",
+    "torch.recheck_status": "drawn in the PyTorch box (only when PyTorch needs attention)",
+    "torch.install_custom_path": "drawn in the PyTorch box (only when PyTorch needs attention)",
+    # same code as a drawn button (2026-12-15 duplicate audit)
+    "fo4.transfer_armor_weights_basic": "duplicate: same backend (transfer_skin_weights_shared) as 7. Transfer FO4 Skin Weights",
+    # internal helpers, called by other code with arguments
+    "fo4.show_message": "internal: message popup used by the notification system",
+    "fo4.set_esp_preset": "internal: preset filler (takes a preset name)",
+    "fo4.set_anim_preset": "internal: preset filler (takes a preset name)",
+    # older duplicates taken off the sidebar on purpose (content_panels.py note): wrong NIF names / no export
+    "fo4.generate_lod": "older LOD duplicate; use 8. LOD > Generate FO4 LOD Meshes",
+    "fo4.batch_generate_lod": "older LOD duplicate; use 8. LOD > Generate FO4 LOD Meshes",
+    "fo4.generate_lods_simple": "older LOD duplicate; use 8. LOD > Generate FO4 LOD Meshes",
+    "fo4.create_vegetation_lod_chain": "older LOD duplicate (used by automation presets); use 8. LOD",
+    "fo4.generate_lod_and_collision": "taken off on purpose: does not export NIFs despite its name",
+    "fo4.export_lod_chain_as_nif": "taken off on purpose: wrong LOD file-naming convention",
+}
+
+
 def _op_ok(idname):
     try:
         mod, name = idname.split(".", 1)
@@ -166,6 +261,46 @@ def _make_stage(idname, label, order, closed, buttons, hint):
 STAGE_CLASSES = [_make_stage(*s) for s in STAGES]
 _moved = []   # (cls, old attrs) for a clean unregister/restore
 
+ALL_SUFFIX, MORE_SUFFIX = "_all", "_more"
+_STAGE_LABEL = {s[0]: s[1] for s in STAGES}
+
+
+def _make_all_tools(stage):
+    n = sum(1 for _, st in MOVE if st == stage)
+    def draw(self, context):
+        pass   # the stage's old panels are its sub-panels
+    return type(stage + ALL_SUFFIX, (bpy.types.Panel,), {
+        "bl_idname": stage + ALL_SUFFIX, "bl_label": f"All tools ({n} panels)", "bl_space_type": 'VIEW_3D',
+        "bl_region_type": 'UI', "bl_category": CATEGORY, "bl_parent_id": stage, "bl_order": 500,
+        "bl_options": {'DEFAULT_CLOSED'}, "draw": draw})
+
+
+def _make_more_tools(stage, parent):
+    ops = MORE_TOOLS.get(stage, [])
+    menus = MORE_TOOLS_MENUS.get(stage, [])
+    def draw(self, context):
+        col = self.layout.column(align=True)
+        col.label(text="Less-used tools (were only in F3 search)", icon='INFO')
+        for op, prop, text in menus:
+            if _op_ok(op):
+                col.operator_menu_enum(op, prop, text=text)
+        for op in ops:
+            if _op_ok(op):
+                col.operator(op)
+    return type(stage + MORE_SUFFIX, (bpy.types.Panel,), {
+        "bl_idname": stage + MORE_SUFFIX, "bl_label": "More tools", "bl_space_type": 'VIEW_3D',
+        "bl_region_type": 'UI', "bl_category": CATEGORY, "bl_parent_id": parent, "bl_order": 900,
+        "bl_options": {'DEFAULT_CLOSED'}, "draw": draw})
+
+
+# Setup (stage 11) has no main buttons: its panels stay directly under it, no "All tools" fold.
+_NO_FOLD = {"FO4_PT_stage_11_setup"}
+_FOLD_STAGES = [s[0] for s in STAGES if s[0] not in _NO_FOLD and any(st == s[0] for _, st in MOVE)]
+ALL_TOOLS_CLASSES = [_make_all_tools(st) for st in _FOLD_STAGES]
+MORE_TOOLS_CLASSES = [_make_more_tools(st, st + ALL_SUFFIX if st in _FOLD_STAGES else st)
+                      for st in [s[0] for s in STAGES] if MORE_TOOLS.get(st) or MORE_TOOLS_MENUS.get(st)]
+_registered = set()   # idnames of layout panels that registered (a fold is used only if its panel exists)
+
 
 def _iter_panel_classes(modules):
     for m in modules:
@@ -191,7 +326,8 @@ def apply(modules):
             continue
         stage, order = want[pid]
         old = {k: cls.__dict__.get(k, None) for k in ("bl_parent_id", "bl_order", "bl_options")}
-        cls.bl_parent_id = stage
+        fold = stage + ALL_SUFFIX
+        cls.bl_parent_id = fold if fold in _registered else stage
         cls.bl_order = order
         cls.bl_options = set(getattr(cls, "bl_options", set())) | {'DEFAULT_CLOSED'}
         _moved.append((cls, old))
@@ -201,16 +337,22 @@ def apply(modules):
 
 
 def register():
-    for cls in STAGE_CLASSES:
+    _registered.clear()
+    for cls in STAGE_CLASSES + ALL_TOOLS_CLASSES + MORE_TOOLS_CLASSES:
+        parent = getattr(cls, "bl_parent_id", "")
+        if parent and parent not in _registered:
+            continue   # parent missing: skip the fold/extra panel, the stage still works
         try:
             bpy.utils.register_class(cls)
+            _registered.add(cls.bl_idname)
         except Exception as e:
             print(f"⚠ workflow_layout: could not register {cls.__name__}: {e}")
 
 
 def unregister():
-    for cls in reversed(STAGE_CLASSES):
+    for cls in reversed(STAGE_CLASSES + ALL_TOOLS_CLASSES + MORE_TOOLS_CLASSES):
         try:
             bpy.utils.unregister_class(cls)
         except Exception:
             pass
+    _registered.clear()
