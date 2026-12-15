@@ -42,8 +42,10 @@ stages 1–9 in order and skip the stages your asset does not need. Use
   and **Auto-Load from Texture Folder**.
 - **Generate Collision** defaults to **Auto (from Inspect Mesh)**. It
   measures the mesh, chooses a method and reports the detected case. You
-  can choose a specific method from the same dialog. For batch work,
-  enable **Apply to Selected Meshes** in **Advanced Options**.
+  can choose a specific method from the same dialog. Set **Scope** to
+  **Active** for one mesh or **Selected** to run that method on the
+  selection. Use **Batch** for the existing batch convex hull workflow,
+  with each object's collision type or a common type for the selection.
 - **Prepare Wind (Inspector Auto / All Modes)** keeps a solid 3D plant's base still and increases
   sway toward its tip. On a solid body with cards, the body stays still
   and the cards flutter. Cards-only plants use leaf-card wind.
@@ -58,7 +60,10 @@ stages 1–9 in order and skip the stages your asset does not need. Use
 - **Export to Fallout 4 (NIF)** offers **Selection (Active or Combined)**,
   **Entire Scene** and **Vegetation NIF (No New Collision)**. Selection
   also offers **Generate Collision Before Export**. Use **Check Before
-  Export** to review warnings.
+  Export** to review warnings. Under **Export & Package > All tools >
+  More tools**, **Export NIF (Full Pipeline)** offers Static Mesh, Flora /
+  Vegetation and Weapon Mesh. The PyNifly copy and save menus in the same
+  panel let you select the export type.
 
 Open **Fallout 4 Tutorial**, click **Start Tutorial** and choose
 **5.7 Workflow**. **Show Detailed Setup Guide** also walks through the
@@ -401,7 +406,8 @@ YourMod/
 - In **Export to Fallout 4**, shortcuts **Export NIF (Mesh / Selection)**,
   **+ Auto Collision** and **Whole Scene NIF** open the same exporter with
   different options already set. **Export Complete Mod Folder** packages
-  the asset and **Export .tri Morphs** writes shape keys for facial morphs.
+  the asset. **Export .tri Morphs** offers the direct export with optional
+  BodySlide XML or the TRI export pipeline with standard morph settings.
 - For BGSM files, use the BGSM tools in **4. UV & Textures > Texture Helpers**.
 - Install PyNifly from **Setup, Tools & Help > Setup & Status** for Blender
   4.x/5.x. The legacy Niftools installer is for Blender 3.x.

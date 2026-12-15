@@ -191,10 +191,7 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         # Export
         box = layout.box()
         box.label(text="Export", icon='EXPORT')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.export_vegetation_as_nif",
-                     text="Export Vegetation NIF", icon='FILE_BLEND')
+        box.label(text="Stage 9 → Export to Fallout 4 (NIF) → Vegetation NIF.", icon='INFO')
         chk_note = box.column(align=True)
         chk_note.scale_y = 0.75
         chk_note.label(text="Check Against Game: 2. Inspect & Check / 9. Export.", icon='INFO')

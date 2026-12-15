@@ -178,9 +178,8 @@ MORE_TOOLS = {
     "FO4_PT_stage_7_wind_anim": [
         "fo4.align_mesh_to_skeleton", "fo4.show_hymotion_info"],
     "FO4_PT_stage_9_export": [
-        "fo4.pipeline_static_mesh", "fo4.pipeline_flora", "fo4.pipeline_weapon", "fo4.pipeline_tri_morphs",
         "fo4.pipeline_full_mod", "fo4.pack_ba2", "fo4.prep_precombine", "fo4.analyze_assets",
-        "fo4.auto_process_all", "fo4.copy_pynif_settings", "fo4.save_pynif_preset"],
+        "fo4.auto_process_all"],
     "FO4_PT_stage_10_game_data": ["fo4.full_ck_roundtrip", "fo4.pipeline_navmesh"],
     "FO4_PT_stage_11_setup": [
         "fo4.ask_mossy_setup_help", "fo4.install_collective_modding_toolkit",
@@ -189,11 +188,25 @@ MORE_TOOLS = {
 # Enum pickers drawn as a dropdown in "More tools": stage -> [(operator, enum property, text)]
 MORE_TOOLS_MENUS = {
     "FO4_PT_stage_1_get_mesh": [("fo4.copy_ai_prompt", "prompt_id", "Copy FO4 AI Prompt")],
+    "FO4_PT_stage_9_export": [
+        ("fo4.export_nif_pipeline", "asset_type", "Export NIF (Full Pipeline)"),
+        ("fo4.copy_pynif_export_profile", "profile", "Copy PyNifly Export Settings by Type"),
+        ("fo4.save_pynif_export_profile", "profile", "Save PyNifly Export Preset by Type"),
+    ],
 }
 
 _FRONT = "a mode of its stage front door (parity-checked in the 12-14 stage merges)"
 # Registered buttons that deliberately have no button of their own, with the reason (2026-12-15).
 NOT_DRAWN = {
+    **{op: "a mode of Copy PyNifly Export Settings by Type" for op in (
+        "fo4.copy_pynif_settings", "fo4.copy_pynif_rigged_settings", "fo4.copy_pynif_lod_settings")},
+    **{op: "a mode of Save PyNifly Export Preset by Type" for op in (
+        "fo4.save_pynif_preset", "fo4.save_pynif_rigged_preset", "fo4.save_pynif_creature_preset")},
+    **{op: "a mode of Export NIF (Full Pipeline)" for op in (
+        "fo4.pipeline_static_mesh", "fo4.pipeline_flora", "fo4.pipeline_weapon")},
+    "fo4.pipeline_tri_morphs": "a mode of Export .tri Morphs",
+    "fo4.export_vegetation_as_nif": "a mode of Export to Fallout 4 (NIF)",
+    "fo4.batch_generate_collision": "a mode of Generate Collision",
     **{op: "a mode of Set Game Assets Folder" for op in (
         "fo4.set_fo4_assets_path", "fo4.set_unity_assets_path", "fo4.set_unreal_assets_path")},
     **{op: "a mode of Check Game Asset Source" for op in (

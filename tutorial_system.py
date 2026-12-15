@@ -84,8 +84,8 @@ def create_layout_tutorial():
         _step("Build collision", 6,
               "Leave “Auto (from Inspect Mesh)” selected to choose collision from the mesh geometry. "
               "The result names the detected case and method. For shapes marked not covered yet, review the hull "
-              "and choose an explicit method if needed. For a batch, open “Advanced Options” and turn on "
-              "“Apply to Selected Meshes”. Check the result with “Validate Physics Settings”.",
+              "and choose an explicit method if needed. Set “Scope” to “Selected” to apply that method to "
+              "the selection or choose “Batch” for batch convex hulls. Check the result with “Validate Physics Settings”.",
               button="Generate Collision"),
         _step("Add wind or rig", 7,
               "For plants, a solid 3D base stays still and sway builds toward the tip. On a solid body with cards, "

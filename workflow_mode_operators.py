@@ -138,11 +138,83 @@ class FO4_OT_ConvertExternalAsset(_ModeOperator, Operator):
         return self._dispatch('INVOKE_DEFAULT' if self.options.is_invoke else 'EXEC_DEFAULT')
 
 
+class FO4_OT_CopyPyNifExportProfile(_ModeOperator, Operator):
+    """Copy the export settings for a PyNifly workflow."""
+
+    bl_idname = "fo4.copy_pynif_export_profile"
+    bl_label = "Copy PyNifly Export Settings by Type"
+
+    profile: EnumProperty(
+        name="Export Type",
+        items=[
+            ('STATIC', "Static Mesh", "Copy the standard static-mesh export settings"),
+            ('RIGGED', "Rigged Armor / Creature", "Copy the rigged-mesh export settings"),
+            ('LOD', "LOD + Collision", "Copy the LOD and collision export settings"),
+        ],
+        default='STATIC',
+    )
+    _mode_property = "profile"
+    _targets = {
+        'STATIC': 'copy_pynif_settings',
+        'RIGGED': 'copy_pynif_rigged_settings',
+        'LOD': 'copy_pynif_lod_settings',
+    }
+
+
+class FO4_OT_SavePyNifExportProfile(_ModeOperator, Operator):
+    """Save the selected PyNifly preset for the NIF exporter."""
+
+    bl_idname = "fo4.save_pynif_export_profile"
+    bl_label = "Save PyNifly Export Preset by Type"
+
+    profile: EnumProperty(
+        name="Export Type",
+        items=[
+            ('STATIC', "Static Mesh", "Save the standard static-mesh preset"),
+            ('ARMOR', "Rigged Armor", "Save the rigged armor and clothing preset"),
+            ('CREATURE', "Rigged Creature", "Save the rigged creature preset"),
+        ],
+        default='STATIC',
+    )
+    _mode_property = "profile"
+    _targets = {
+        'STATIC': 'save_pynif_preset',
+        'ARMOR': 'save_pynif_rigged_preset',
+        'CREATURE': 'save_pynif_creature_preset',
+    }
+
+
+class FO4_OT_ExportNifPipeline(_ModeOperator, Operator):
+    """Prepare a mesh and export it through the corresponding full NIF pipeline."""
+
+    bl_idname = "fo4.export_nif_pipeline"
+    bl_label = "Export NIF (Full Pipeline)"
+
+    asset_type: EnumProperty(
+        name="Asset Type",
+        items=[
+            ('STATIC', "Static Mesh", "Prepare a static mesh with optional collision and BGSM"),
+            ('FLORA', "Flora / Vegetation", "Prepare vegetation, including its wind weights"),
+            ('WEAPON', "Weapon Mesh", "Prepare and export a weapon mesh and material"),
+        ],
+        default='STATIC',
+    )
+    _mode_property = "asset_type"
+    _targets = {
+        'STATIC': 'pipeline_static_mesh',
+        'FLORA': 'pipeline_flora',
+        'WEAPON': 'pipeline_weapon',
+    }
+
+
 _CLASSES = (
     FO4_OT_ChooseGameAssetsPath,
     FO4_OT_BrowseGameAssetSource,
     FO4_OT_ReimportExternalUVs,
     FO4_OT_ConvertExternalAsset,
+    FO4_OT_CopyPyNifExportProfile,
+    FO4_OT_SavePyNifExportProfile,
+    FO4_OT_ExportNifPipeline,
 )
 
 
