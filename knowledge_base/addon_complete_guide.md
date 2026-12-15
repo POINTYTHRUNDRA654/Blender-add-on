@@ -360,10 +360,9 @@ general review, the text box for a specific question.
   optional paths for browsing your own asset libraries
 
 **Buttons:**
-- **Import Asset** — file browser. Supports: .duf, .dsf (Daz), .fbx, .obj, .nif,
-  .dds, .png, .tga. Auto-routes to correct importer.
-- **Scan Library** — indexes all assets in your library folders for quick browsing.
-- **Browse Meshes / Textures / Materials** — visual browser for library assets.
+- **Import Asset** — opens a file browser for NIF, FBX, OBJ, GLB/glTF and images.
+- **Scan / Refresh** — indexes assets in your library folders.
+- **Browse FO4 Assets** — opens the indexed Fallout 4 asset browser.
 
 **Mod output folder structure (auto-created):**
 ```
@@ -1209,9 +1208,9 @@ authoring).
 
 ### A. Import a Daz Studio asset and export a NIF
 
-1. In **1. Get a Mesh**, use **Game Assets & Library > Import Asset** for the
-   .duf or .dsf file. If a Daz importer is already enabled in Blender, you can
-   also use **File > Import**.
+1. Export FBX from Daz and open **1. Get a Mesh (Import / Generate) > Game
+   Assets & Library > Import Asset**. For a .duf or .dsf file, use the Daz
+   importer in Blender's **File > Import** menu if you have one installed.
 2. Select the mesh and use **2. Inspect & Check > Inspect Mesh**.
 3. If cleanup is needed, use **3. Clean, Shape & Reduce > Clean / Repair Mesh**.
 4. Assign textures manually in **4. UV & Textures > Texture Helpers**, or
