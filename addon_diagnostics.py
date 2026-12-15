@@ -477,6 +477,14 @@ def collect_diagnostics():
                     pass
             if _exe:
                 results.append(("OK",   "Tools", f"Instant-NGP: found at {_exe}"))
+            elif os.path.isfile(os.path.join(_p, "CMakeLists.txt")):
+                # 2026-12-15 (Billy's PC): the source code was downloaded and a build started but never finished
+                # (only CMake's own test programs in build\). Say so instead of "executable not inside".
+                results.append(("WARN", "Tools",
+                                f"Instant-NGP: source code is in {_p} but it was never built (no instant-ngp.exe). "
+                                f"Build it with CMake + CUDA, or use NVIDIA's ready-made Windows release "
+                                f"(github.com/NVlabs/instant-ngp/releases, pick the one for your GPU) and set "
+                                f"its folder in Preferences"))
             elif os.path.isdir(_p):
                 results.append(("WARN", "Tools",
                                 f"Instant-NGP: folder found but executable not inside - {_p}"))
