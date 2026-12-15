@@ -859,6 +859,8 @@ Generates three textures:
 - `basename_n.dds` — normal map
 - `basename_s.dds` — specular
 
+Tick **Apply to active mesh** first to also put the three maps on the active mesh's material (this was the separate "Generate + Apply Texture" button before 5.7).
+
 **How generation actually works:** tries Mossy's AI texture endpoint first
 (needs the Mossy desktop app running and reachable); if that's unavailable or
 fails, silently falls back to a NumPy/Pillow procedural noise texture colored
