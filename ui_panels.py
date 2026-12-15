@@ -892,14 +892,10 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         """Draw the shared 'Full FO4 Pipeline' one-click section."""
         pipe_box = layout.box()
         pipe_box.label(text="Full FO4 Pipeline", icon='SHADERFX')
-        row = pipe_box.row()
-        row.enabled = bool(has_mesh)
-        row.scale_y = 1.5
-        row.operator(
-            "fo4.convert_to_fallout4",
-            text="Convert to Fallout 4 (Full Pipeline)",
-            icon='ARROW_LEFTRIGHT',
-        )
+        # Tools merge 2026-12-14: "Convert to Fallout 4 (Full Pipeline)" has one home: 1. Get a Mesh > Game Assets & Library.
+        _pn = pipe_box.column(align=True)
+        _pn.scale_y = 0.78
+        _pn.label(text="Convert to Fallout 4: use 1. Get a Mesh > Game Assets & Library.", icon='INFO')
         row = pipe_box.row()
         row.enabled = bool(has_mesh)
         row.operator(
@@ -937,15 +933,8 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         imp_note.scale_y = 0.78
         imp_note.label(text="Import & Asset Library: use 1. Get a Mesh above.", icon='INFO')
 
-        # ── Third-party mesh conversion ───────────────────────────────────
-        action_box.separator(factor=0.3)
-        conv_row = action_box.row()
-        conv_row.enabled = bool(has_mesh)
-        conv_row.operator(
-            "fo4.prepare_third_party_mesh",
-            text="Prepare External Mesh for FO4",
-            icon='MODIFIER',
-        )
+        # ── Third-party mesh conversion: one home in 1. Get a Mesh (Tools merge 2026-12-14) ──
+        imp_note.label(text="Prepare External Mesh for FO4: also in 1. Get a Mesh.", icon='INFO')
 
     def draw(self, context):
         layout = self.layout
@@ -3247,13 +3236,25 @@ class FO4_PT_AutomationQuickPanel(_FO4SubPanel):
         layout = self.layout
         obj = context.active_object
 
-        # Quick prepare
+        # Tools merge 2026-12-14: this panel kept copies of stage buttons. Each now has one home; only the
+        # Quick Presets (unique to this panel) stay here.
+        moved = layout.box()
+        moved.label(text="Moved to their stages", icon='INFO')
+        mc = moved.column(align=True)
+        mc.scale_y = 0.78
+        mc.label(text="Quick Prepare for Export, Auto-Fix: 3. Clean, Shape & Reduce > Mesh Helpers")
+        mc.label(text="Generate Collision (all modes): 6. Collision")
+        mc.label(text="Smart Material / Auto-Load Textures: 5. Materials & Effects")
+        mc.label(text="Save / Load Workflow: 9. Export & Package > Batch Export & Presets")
+        mc.label(text="NavMesh: 10. Game Data")
+
+        # Multi-Piece collision: one-click shortcut kept (its only drawn button; the same method is also
+        # Generate Collision > Multi-Piece in 6. Collision). Guarded by TestMultiConvexCollision.
         box = layout.box()
-        box.label(text="One-Click Preparation", icon='TOOL_SETTINGS')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.scale_y = 1.5
-        row.operator("fo4.quick_prepare_export", text="Quick Prepare for Export", icon='CHECKMARK')
+        box.label(text="Multi-Piece Collision (Furniture / Foliage)", icon='MESH_ICOSPHERE')
+        mc_row = box.row(align=True)
+        mc_row.enabled = bool(obj and obj.type == 'MESH')
+        mc_row.operator("fo4.generate_multi_convex_collision", text="Multi-Piece", icon='MESH_ICOSPHERE')
 
         # Quick presets
         preset_box = layout.box()
@@ -3270,56 +3271,6 @@ class FO4_PT_AutomationQuickPanel(_FO4SubPanel):
         op = prow2.operator("fo4.quick_preset", text="Full Auto-Pipeline", icon='PLAY')
         op.preset = 'FULL'
 
-        # Workflow presets (save/load panel settings)
-        if hasattr(context.scene, 'fo4_workflow_preset_name'):
-            wf_box = layout.box()
-            wf_box.label(text="Save/Load Workflow", icon='FILE_TICK')
-            wf_box.prop(context.scene, "fo4_workflow_preset_name", text="Name")
-            wf_row = wf_box.row(align=True)
-            save_op = _op_props(wf_row, "fo4.save_workflow_settings", text="Save Workflow", icon='FILE_TICK')
-            save_op.preset_name = context.scene.fo4_workflow_preset_name
-            wf_row.operator_menu_enum("fo4.load_workflow_settings", "preset_name",
-                                       text="Load Workflow", icon='FILE_FOLDER')
-
-        # Auto-fix
-        box = layout.box()
-        box.label(text="Auto-Fix Issues", icon='MODIFIER')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.auto_fix_issues", text="Auto-Fix Common Issues", icon='TOOL_SETTINGS')
-
-        # Collision mesh (handled in 6. Collision)
-        box = layout.box()
-        box.label(text="Collision Mesh", icon='MESH_ICOSPHERE')
-        sub_c = box.column(align=True)
-        sub_c.scale_y = 0.75
-        sub_c.label(text="Use 6. Collision → Generate Collision for all collision modes.", icon='INFO')
-        mc_row = box.row(align=True)
-        mc_row.enabled = bool(obj and obj.type == 'MESH')
-        mc_row.operator("fo4.generate_collision_mesh", text="Generate Collision", icon='MOD_PHYSICS')
-        mc_row.operator("fo4.generate_multi_convex_collision", text="Multi-Piece", icon='MESH_ICOSPHERE')
-
-        # NavMesh tools consolidated in Stage 10 (10. Game Data → NavMesh Generator)
-        nav_box = layout.box()
-        nav_box.label(text="NavMesh", icon='GRID')
-        nav_col = nav_box.column(align=True)
-        nav_col.scale_y = 0.78
-        nav_col.label(text="Use 10. Game Data → NavMesh for Generate, Validate & Decimate.", icon='INFO')
-
-        # Smart material
-        box = layout.box()
-        box.label(text="Smart Material", icon='MATERIAL')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.smart_material_setup", text="Auto-Load Textures", icon='FILE_FOLDER')
-
-        # What it does
-        info_box = layout.box()
-        info_box.label(text="Quick Prepare includes:", icon='INFO')
-        info_box.label(text="1. Mesh optimization")
-        info_box.label(text="2. Material setup")
-        info_box.label(text="3. Validation checks")
-        info_box.label(text="4. Texture validation")
 
 
 
@@ -4556,7 +4507,7 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
             kb_box.prop(scene, "fo4_kb_enabled", text="Use bundled / user KB")
             kb_box.prop(scene, "fo4_kb_path",    text="Custom KB folder (txt/md)")
 
-        # ── Mossy Link (FREE Local AI + Desktop Integration) ─────────────────
+        # ── Mossy Link: one home = the Mossy tab (Tools merge 2026-12-14); settings kept here, buttons moved ──
         ml_box = layout.box()
         ml_box.label(text="Mossy Link – Desktop App Connection", icon="LINKED")
 
@@ -4569,9 +4520,7 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
         if prefs is not None:
             tcp_sub.prop(prefs, "port",      text="Listen Port")
             tcp_sub.prop(prefs, "token",     text="Auth Token")
-            tok_row = tcp_sub.row(align=True)
-            tok_row.operator("fo4.generate_mossy_token", text="Generate New Token", icon='FILE_REFRESH')
-            tok_row.operator("fo4.copy_mossy_token", text="Copy Token", icon='COPYDOWN')
+            tcp_sub.label(text="Generate / copy the token in the Mossy tab.", icon='INFO')
             tcp_sub.prop(prefs, "autostart", text="Auto-start on load")
         else:
             if hasattr(scene, 'fo4_mossy_port'):
@@ -4598,8 +4547,7 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
             else:
                 http_sub.label(text="Mossy HTTP settings unavailable", icon='INFO')
 
-        ml_box.operator("wm.mossy_check_http",
-                        text="Check Mossy HTTP", icon="QUESTION")
+        ml_box.label(text="Check the connection in the Mossy tab (Mossy is optional).", icon="INFO")
 
         # ── Add-on Update ─────────────────────────────────────────────────────
         if addon_updater:
