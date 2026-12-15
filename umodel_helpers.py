@@ -38,39 +38,89 @@ else:
 _DOWNLOAD_PAGE = "https://www.gildor.org/en/projects/umodel"
 
 
+def _local_drives():
+    """Every local fixed/removable drive letter on Windows (network, CD and unknown drives skipped: a
+    disconnected network drive can hang for seconds). Other systems: the filesystem root."""
+    if platform.system() != "Windows":
+        return [Path("/")]
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        mask = k32.GetLogicalDrives()
+        out = []
+        for i in range(26):
+            if mask & (1 << i):
+                root = f"{chr(65 + i)}:\\"
+                if k32.GetDriveTypeW(ctypes.c_wchar_p(root)) in (2, 3):   # DRIVE_REMOVABLE, DRIVE_FIXED
+                    out.append(Path(root))
+        return out
+    except Exception:
+        return [Path(f"{d}:/") for d in "CDEFGH"]
+
+
 def _candidate_dirs():
-    """Usual places a hand-installed UModel lives (its zip unpacks to a 'umodel_win32' folder)."""
+    """Places a hand-installed UModel lives (its zip unpacks to a 'umodel_win32' folder), on ANY user's PC:
+    every local drive's root and every folder one level down (X:\\Tools\\umodel_win32, X:\\Games\\UModel...),
+    plus Downloads / Desktop / Documents. Widened 2026-12-15 (Billy: not everyone uses the same drive)."""
     home = Path.home()
     names = ("umodel_win32", "umodel_win64", "umodel", "UModel", "UEViewer")
-    roots = [Path(f"{d}:/") for d in "CDEFGH"] + [home / "Downloads", home / "Desktop", home / "Documents",
-                                                   Path("C:/Tools"), Path("D:/Tools"), Path("E:/Tools"),
-                                                   Path("C:/Program Files"), Path("C:/Program Files (x86)")]
     out = [ADDON_ROOT / "tools" / "Blender-UE4-Importer"]
-    for r in roots:
+    for r in [home / "Downloads", home / "Desktop", home / "Documents"]:
         out += [r / n for n in names]
-    out += [Path(f"{d}:/") for d in "CDE"]   # a loose umodel.exe at a drive root, last
+    drives = _local_drives()
+    for d in drives:
+        out += [d / n for n in names]
+        try:
+            subs = [p for p in d.iterdir() if p.is_dir() and not p.name.startswith(('$', 'System Volume'))]
+        except OSError:
+            subs = []
+        for s in subs[:400]:
+            out += [s / n for n in names]
+    out += drives   # a loose umodel.exe at a drive root, last
     return out
 
 
-_FOUND_CACHE = {"t": -1e9, "dir": None}
+_FOUND_CACHE = {"quick_t": -1e9, "dir": None, "deep": None, "deep_started": False}
+
+
+def _quick_dirs():
+    """Cheap places (a few dozen paths, ~1 ms): home folders + each drive's root names."""
+    home = Path.home()
+    names = ("umodel_win32", "umodel_win64", "umodel", "UModel", "UEViewer")
+    out = [ADDON_ROOT / "tools" / "Blender-UE4-Importer"]
+    for r in [home / "Downloads", home / "Desktop", home / "Documents"] + _local_drives():
+        out += [r / n for n in names]
+    return out
+
+
+def _deep_scan_thread():
+    try:
+        _FOUND_CACHE["deep"] = _search_existing_install() or False
+    except Exception:
+        _FOUND_CACHE["deep"] = False
 
 
 def find_existing_install():
-    """First folder from _candidate_dirs() holding umodel.exe; one that also has SDL2.dll (UModel needs it to
-    start) is preferred over a loose exe. None when nothing is found. Cached for 60 s: panels call this on
-    every redraw and the search touches every drive."""
+    """Folder holding an existing UModel, or None. Panels call this on every redraw, so: the quick places are
+    checked at most every 60 s (~1 ms); the full scan (every drive, one folder down, ~1.5 s on 6 drives) runs ONCE
+    per session on a background thread and its answer is used as soon as it is ready."""
     import time
+    import threading
+    if _FOUND_CACHE["deep"]:
+        return _FOUND_CACHE["deep"]
     now = time.monotonic()
-    if now - _FOUND_CACHE["t"] < 60.0:
-        return _FOUND_CACHE["dir"]
-    _FOUND_CACHE["t"] = now
-    _FOUND_CACHE["dir"] = _search_existing_install()
+    if now - _FOUND_CACHE["quick_t"] >= 60.0:
+        _FOUND_CACHE["quick_t"] = now
+        _FOUND_CACHE["dir"] = _search_existing_install(_quick_dirs())
+    if _FOUND_CACHE["dir"] is None and not _FOUND_CACHE["deep_started"]:
+        _FOUND_CACHE["deep_started"] = True
+        threading.Thread(target=_deep_scan_thread, daemon=True, name="UModelScan").start()
     return _FOUND_CACHE["dir"]
 
 
-def _search_existing_install():
+def _search_existing_install(dirs=None):
     loose = None
-    for d in _candidate_dirs():
+    for d in (dirs if dirs is not None else _candidate_dirs()):
         try:
             if (d / _EXE_NAME).is_file():
                 if platform.system() != "Windows" or (d / "SDL2.dll").is_file():
