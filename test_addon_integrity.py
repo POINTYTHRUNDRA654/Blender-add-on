@@ -4567,7 +4567,10 @@ class TestUModelFindsExistingInstall(unittest.TestCase):
             (full / m._EXE_NAME).write_bytes(b"x")
             (full / "SDL2.dll").write_bytes(b"x")
             m._candidate_dirs = lambda: [empty, loose, full]
-            self.assertEqual(m._search_existing_install(), full)
+            # The SDL2.dll preference is the Windows rule; GitHub CI runs on Linux (failed there 2026-12-15).
+            from unittest import mock
+            with mock.patch.object(m.platform, "system", return_value="Windows"):
+                self.assertEqual(m._search_existing_install(), full)
             m._candidate_dirs = lambda: [empty, loose]
             self.assertEqual(m._search_existing_install(), loose)
             m._candidate_dirs = lambda: [empty]

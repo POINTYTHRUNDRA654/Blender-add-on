@@ -58,13 +58,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Upload Nexus bundle as artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: mossy-fo4-blender-addon-nexus-bundle
-          path: dist/mossy-fo4-blender-addon-v*-nexus-bundle.zip
-          if-no-files-found: error
-          retention-days: 90
+      # No Nexus bundle: build_addon.py makes it only with --nexus-bundle (Billy 2026-11-09: releases ship
+      # the separate zips). This step waited for it and failed every tag build since v5.5.4.
 
       # ── 4. On a version tag push: create / update a GitHub Release ─────────
       #       Testers can then download directly from the Releases page.
@@ -74,5 +69,4 @@ jobs:
         with:
           files: |
             dist/mossy-fo4-blender-addon-v*-blender*.zip
-            dist/mossy-fo4-blender-addon-v*-nexus-bundle.zip
           generate_release_notes: true
