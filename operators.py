@@ -1278,67 +1278,24 @@ class FO4_OT_TransferArmorWeightsBasic(Operator):
     select armor mesh (active), then shift-select the reference body (source),
     and run this operator.
 
-    Superseded by ai_gen_operators.FO4_OT_TransferArmorWeights (which adds
-    auto weight-clean/limit-total) for the "fo4.transfer_armor_weights"
-    bl_idname the UI actually calls -- both operators used to share that
-    same bl_idname, and whichever module's Phase loaded last silently won.
-    Kept under this distinct id as a simpler standalone alternative.
+    Thin alias delegating to the shared ``transfer_skin_weights_shared`` backend
+    in ``ai_gen_operators.py`` with ``vert_mapping='NEAREST'`` and
+    ``clean_and_limit=False``.
     """
     bl_idname  = "fo4.transfer_armor_weights_basic"
     bl_label   = "Transfer Weights from Body Reference"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        import bpy
-        selected = context.selected_objects
-        active   = context.active_object
-
-        if not active or active.type != 'MESH':
-            self.report({'ERROR'}, "Active object must be the armor mesh")
-            return {'CANCELLED'}
-
-        sources = [o for o in selected if o != active and o.type == 'MESH']
-        if not sources:
-            self.report({'ERROR'}, "Also select the reference body mesh (shift-click it first)")
-            return {'CANCELLED'}
-
-        source = sources[0]
-
-        # Data Transfer's 'NAME' dst-matching mode only maps onto vertex
-        # groups that ALREADY exist on the destination by that exact name --
-        # it never creates new ones. A freshly authored/imported armor mesh
-        # has zero vertex groups, so without this the transfer is a silent
-        # no-op (every vertex ends up with zero total weight). Pre-create
-        # empty groups matching the source's so Data Transfer has real
-        # targets to populate.
-        for vg in source.vertex_groups:
-            if vg.name not in active.vertex_groups:
-                active.vertex_groups.new(name=vg.name)
-
-        # Add Data Transfer modifier if not already present
-        mod_name = "FO4_WeightTransfer"
-        if mod_name in active.modifiers:
-            active.modifiers.remove(active.modifiers[mod_name])
-
-        mod = active.modifiers.new(name=mod_name, type='DATA_TRANSFER')
-        mod.object              = source
-        mod.use_vert_data       = True
-        mod.data_types_verts    = {'VGROUP_WEIGHTS'}
-        mod.vert_mapping        = 'NEAREST'
-        mod.layers_vgroup_select_src = 'ALL'
-        mod.layers_vgroup_select_dst = 'NAME'
-
-        # Apply the modifier
-        try:
-            bpy.ops.object.modifier_apply(modifier=mod_name)
-        except Exception as exc:
-            self.report({'WARNING'}, f"Could not apply modifier: {exc}. Apply manually.")
-            return {'FINISHED'}
-
-        self.report({'INFO'},
-                    f"Weights transferred from '{source.name}' to '{active.name}'. "
-                    "Check weight paint and clean up small groups.")
-        return {'FINISHED'}
+        from . import ai_gen_operators as _ago
+        ok, reports = _ago.transfer_skin_weights_shared(
+            context,
+            vert_mapping='NEAREST',
+            clean_and_limit=False,
+        )
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_CleanImportedArmature(Operator):
@@ -3417,6 +3374,344 @@ class FO4_OT_InspectMesh(Operator):
             maps.label(text=f"{len(r.textures) - 12} more maps")
 
 
+# ---------------------------------------------------------------------------
+# Shared Stage 7 Wind & Weight-Paint Backends (Simplify Phase S)
+# ---------------------------------------------------------------------------
+
+def _inspect_wind_body_case(obj):
+    """Run read-only Mesh Inspector geometry classification for wind setup.
+    Returns ``(body_type_str, human_note)`` covering SOLID_3D / SOLID_WITH_CARDS /
+    CARDS_ONLY / THIN_SHELL / MIXED.
+    """
+    if obj is None or obj.type != 'MESH':
+        return "", ""
+    try:
+        from .mesh_inspector import BodyType, inspect_mesh
+        geom = inspect_mesh(obj, details=False, source="wind")
+        bt = geom.body_type
+        notes = {
+            BodyType.SOLID_3D: "SOLID_3D — solid 3D plant (no cards): base locked, tip sway",
+            BodyType.SOLID_WITH_CARDS: "SOLID_WITH_CARDS — solid body still, leaf cards flutter",
+            BodyType.CARDS_ONLY: "CARDS_ONLY — classic leaf-card wind",
+            BodyType.THIN_SHELL: "THIN_SHELL — thin shell (existing wind profile)",
+            BodyType.MIXED: "MIXED — mixed geometry (existing wind profile)",
+        }
+        return bt.value, notes.get(bt, f"{bt.value} — existing wind profile")
+    except Exception:
+        return "", ""
+
+
+def _run_wind_weights(context, batch: bool = False):
+    """Shared backend for fo4.generate_wind_weights / fo4.batch_generate_wind_weights."""
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")], None
+    if batch:
+        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
+        if not meshes:
+            return False, [('ERROR', "No mesh objects selected")], None
+        for m in meshes:
+            animation_helpers.AnimationHelpers.generate_wind_weights(m, use_mesh_inspector=True)
+        return True, [('INFO', f"Processed {len(meshes)} meshes")], None
+    obj = context.active_object
+    if not obj or obj.type != 'MESH':
+        return False, [('ERROR', "Select a mesh object")], None
+    ok, msg = animation_helpers.AnimationHelpers.generate_wind_weights(obj, use_mesh_inspector=True)
+    if ok:
+        return True, [('INFO', msg)], (msg, 'INFO')
+    return False, [('ERROR', msg)], (msg, 'ERROR')
+
+
+def _run_auto_weight_paint(context, batch: bool = False):
+    """Shared backend for fo4.auto_weight_paint / fo4.batch_auto_weight_paint."""
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")], None
+    if batch:
+        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
+        arm = next((o for o in context.selected_objects if o.type == 'ARMATURE'), None)
+        if not arm and meshes:
+            if meshes[0].parent and meshes[0].parent.type == 'ARMATURE':
+                arm = meshes[0].parent
+        if not meshes or not arm:
+            return False, [('ERROR', "Need at least one mesh and an armature")], None
+        for m in meshes:
+            animation_helpers.AnimationHelpers.auto_weight_paint(m, arm)
+        return True, [('INFO', f"Processed {len(meshes)} meshes")], None
+    mesh = context.active_object
+    if not mesh or mesh.type != 'MESH':
+        return False, [('ERROR', "Select a mesh object first")], None
+    arm = None
+    for obj in context.selected_objects:
+        if obj.type == 'ARMATURE':
+            arm = obj
+            break
+    if arm is None and mesh.parent and mesh.parent.type == 'ARMATURE':
+        arm = mesh.parent
+    if arm is None:
+        return False, [('ERROR', "No armature selected or parented")], None
+    ok, msg = animation_helpers.AnimationHelpers.auto_weight_paint(mesh, arm)
+    if ok:
+        return True, [('INFO', msg)], (msg, 'INFO')
+    return False, [('ERROR', msg)], (msg, 'ERROR')
+
+
+def _run_wind_vertex_colors(context, batch: bool = False):
+    """Shared backend for fo4.fix_wind_vertex_colors / fo4.batch_fix_wind_vertex_colors."""
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")]
+    if batch:
+        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
+        if not meshes:
+            return False, [('ERROR', "Select at least one mesh")]
+        ok_count, failures = 0, []
+        for m in meshes:
+            ok, msg = animation_helpers.AnimationHelpers.apply_wind_vertex_colors(m)
+            if ok:
+                ok_count += 1
+            else:
+                failures.append(f"{m.name}: {msg}")
+        if failures:
+            return True, [('WARNING', f"Fixed {ok_count}/{len(meshes)} meshes; skipped: {', '.join(failures)}")]
+        return True, [('INFO', f"Fixed wind vertex colors on {ok_count} meshes")]
+    obj = context.active_object
+    if not obj or obj.type != 'MESH':
+        return False, [('ERROR', "Select a mesh object")]
+    ok, msg = animation_helpers.AnimationHelpers.apply_wind_vertex_colors(obj)
+    return ok, [('INFO' if ok else 'WARNING', msg)]
+
+
+def _run_static_no_wind(context, batch: bool = False):
+    """Shared backend for fo4.set_static_no_wind / fo4.batch_set_static_no_wind."""
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")]
+    if batch:
+        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
+        if not meshes:
+            return False, [('ERROR', "Select at least one mesh")]
+        ok_count, failures = 0, []
+        for m in meshes:
+            ok, msg = animation_helpers.AnimationHelpers.set_static_wind_weight(m)
+            if ok:
+                ok_count += 1
+            else:
+                failures.append(f"{m.name}: {msg}")
+        if failures:
+            return True, [('WARNING', f"Set {ok_count}/{len(meshes)} meshes static; skipped: {', '.join(failures)}")]
+        return True, [('INFO', f"Set {ok_count} meshes to static (no wind)")]
+    obj = context.active_object
+    if not obj or obj.type != 'MESH':
+        return False, [('ERROR', "Select a mesh object")]
+    ok, msg = animation_helpers.AnimationHelpers.set_static_wind_weight(obj)
+    return ok, [('INFO' if ok else 'WARNING', msg)]
+
+
+def _run_wind_animation(context, preset='NONE', amplitude=0.2, period=60.0, axis='X', batch: bool = False):
+    """Shared backend for fo4.apply_wind_animation / fo4.batch_apply_wind_animation."""
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")], None
+    if batch:
+        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
+        if not meshes:
+            return False, [('ERROR', "No mesh objects selected")], None
+        for m in meshes:
+            animation_helpers.AnimationHelpers.apply_wind_animation(m)
+        return True, [('INFO', f"Processed {len(meshes)} meshes")], None
+    if preset in _WIND_ANIM_PRESETS:
+        amplitude, period = _WIND_ANIM_PRESETS[preset]
+    mesh = context.active_object
+    if not mesh or mesh.type != 'MESH':
+        return False, [('ERROR', "Select a mesh object first")], None
+    ok, msg = animation_helpers.AnimationHelpers.apply_wind_animation(
+        mesh, amplitude, period, axis
+    )
+    if ok:
+        return True, [('INFO', msg)], (msg, 'INFO')
+    return False, [('ERROR', msg)], (msg, 'ERROR')
+
+
+def _run_scan_wind_readiness(context, auto_fix: bool = False):
+    """Shared backend for fo4.scan_wind_readiness."""
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")]
+    meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
+    if not meshes:
+        return False, [('ERROR', "No mesh objects selected")]
+    AH = animation_helpers.AnimationHelpers
+    clean = fixed = still_bad = 0
+    reports = []
+    for m in meshes:
+        if auto_fix:
+            ready, actions, remaining = AH.ensure_wind_ready(m, auto_fix=True)
+            if actions:
+                fixed += 1
+                reports.append(('INFO', f"{m.name}: fixed — {', '.join(actions)}"))
+            if remaining:
+                still_bad += 1
+                reports.append(('WARNING', f"{m.name}: still needs — {'; '.join(remaining)}"))
+            if ready and not actions:
+                clean += 1
+        else:
+            ready, issues, _ = AH.scan_wind_readiness(m)
+            if ready:
+                clean += 1
+            else:
+                still_bad += 1
+                reports.append(('WARNING', f"{m.name}: {'; '.join(issues)}"))
+    reports.append(('INFO',
+                    f"Wind scan: {len(meshes)} mesh(es) — {clean} clean, "
+                    f"{fixed} auto-fixed, {still_bad} need attention"))
+    return True, reports
+
+
+def _run_test_wind_deformation(context, test_angle: float = 15.0, stretch_threshold: float = 0.3):
+    """Shared backend for fo4.test_wind_deformation."""
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")], None
+    meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
+    if not meshes:
+        return False, [('ERROR', "No mesh objects selected")], None
+    AH = animation_helpers.AnimationHelpers
+    passed = failed = 0
+    reports = []
+    for m in meshes:
+        ok, issues, flagged = AH.test_wind_deformation(
+            m, test_angle_deg=test_angle, stretch_threshold=stretch_threshold
+        )
+        if ok:
+            passed += 1
+        else:
+            failed += 1
+            note = f" (see '{m.name}' vertex group 'WindTestFailures')" if flagged else ""
+            reports.append(('WARNING', f"{m.name}: {'; '.join(issues)}{note}"))
+    reports.append(('INFO', f"Wind deformation test: {len(meshes)} mesh(es) — {passed} passed, {failed} failed"))
+    return True, reports, (f"Wind deformation test: {passed} passed, {failed} failed", 'INFO' if not failed else 'WARNING')
+
+
+def _run_weld_wind_seams(context, epsilon: float = 0.001):
+    """Shared backend for fo4.weld_wind_seams."""
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")], None
+    meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
+    if not meshes:
+        return False, [('ERROR', "No mesh objects selected")], None
+    AH = animation_helpers.AnimationHelpers
+    total_welded = 0
+    reports = []
+    for m in meshes:
+        welded, msg = AH.weld_wind_seams(m, epsilon=epsilon)
+        total_welded += welded
+        if welded:
+            reports.append(('INFO', f"{m.name}: {msg}"))
+    reports.append(('INFO',
+                    f"Welded {total_welded} vertex(es) across {len(meshes)} mesh(es). "
+                    "Re-run wind generation before exporting."))
+    return True, reports, (f"Weld Wind Seams: {total_welded} vertex(es) welded", 'INFO')
+
+
+def _run_toggle_wind_preview(context):
+    """Shared backend for fo4.toggle_wind_preview."""
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")]
+    ok, msg = animation_helpers.AnimationHelpers.start_wind_preview()
+    if not ok:
+        ok2, msg2 = animation_helpers.AnimationHelpers.stop_wind_preview()
+        return True, [('INFO', msg2 if ok2 else msg)]
+    return True, [('INFO', msg)]
+
+
+def _run_vegetation_wind(context, preset='NONE', amplitude=0.2, period=60.0,
+                         apply_all_selected=False, wind_type='AUTO', reference_nif=''):
+    """Shared backend for fo4.vegetation_wind_setup."""
+    amp, per = amplitude, period
+    preset_map = {
+        'GRASS':       (0.10,  40.0),
+        'SHRUB':       (0.15,  80.0),
+        'TREE':        (0.30, 120.0),
+        'SHRUB_STORM': (0.24,  55.0),
+        'TREE_STORM':  (0.42,  85.0),
+        'KELP':        (0.09, 170.0),
+        'CORAL_SOFT':  (0.08, 140.0),
+    }
+    if preset in preset_map:
+        amp, per = preset_map[preset]
+
+    targets = (
+        [o for o in context.selected_objects if o.type == 'MESH']
+        if apply_all_selected
+        else ([context.active_object]
+              if context.active_object and context.active_object.type == 'MESH'
+              else [])
+    )
+    if not targets:
+        return False, [('ERROR', "Select at least one mesh object")]
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")]
+
+    ok_count = 0
+    case_notes = {}
+    reports = []
+    _preset_type = {'GRASS': 'GRASS', 'SHRUB': 'SHRUB', 'SHRUB_STORM': 'SHRUB',
+                    'TREE': 'TREE', 'TREE_STORM': 'TREE',
+                    'KELP': 'WATER', 'CORAL_SOFT': 'WATER'}.get(preset, 'AUTO')
+    _wtype = wind_type if wind_type != 'AUTO' else _preset_type
+    for obj in targets:
+        alpha_scale = {'KELP': 1.0, 'CORAL_SOFT': 0.7}.get(preset, 1.0)
+        _ref = bpy.path.abspath(reference_nif) if reference_nif else None
+        ok, msg = animation_helpers.AnimationHelpers.apply_vegetation_wind(
+            obj, amp, per, alpha_scale=alpha_scale, plant_type=_wtype,
+            reference_nif=_ref)
+        if ok:
+            msg += f" [wind type: {obj.get('fo4_wind_type', _wtype)}]"
+        if alpha_scale < 1.0:
+            obj["fo4_underwater"] = True
+        if ok:
+            ok_count += 1
+            if " | Detected:" in msg:
+                note = msg.split(" | Detected:", 1)[1].split(" [wind type:", 1)[0]
+                case_notes[note] = case_notes.get(note, 0) + 1
+            _notify(msg, 'INFO')
+        else:
+            reports.append(('WARNING', f"{obj.name}: {msg}"))
+
+    summary = f"Vegetation wind applied to {ok_count}/{len(targets)} mesh(es)"
+    if case_notes:
+        summary += " | Detected:" + " /".join(
+            f"{note} ({count})" if len(targets) > 1 else note
+            for note, count in case_notes.items())
+    reports.append(('INFO', summary))
+    return bool(ok_count), reports
+
+
+def _run_smart_wind_setup(context):
+    """Shared backend for fo4.smart_wind_setup."""
+    obj = context.active_object
+    if not obj or obj.type != 'MESH':
+        return False, [('ERROR', "Select a mesh object")], None
+    if not export_helpers:
+        return False, [('ERROR', "Export helpers not available")], None
+    if not animation_helpers:
+        return False, [('ERROR', "animation_helpers module failed to load")], None
+
+    obj_class = export_helpers.ExportHelpers.detect_fo4_object_class(obj)
+    if obj_class == 'VEGETATION' and _looks_underwater(obj):
+        ok, msg = animation_helpers.AnimationHelpers.apply_vegetation_wind(
+            obj, 0.09, 170.0, alpha_scale=1.0, plant_type='WATER')
+        obj["fo4_underwater"] = True
+        label = "UNDERWATER VEGETATION (Kelp current)"
+    elif obj_class == 'VEGETATION':
+        ok, msg = animation_helpers.AnimationHelpers.apply_vegetation_wind(obj)
+        label = "VEGETATION"
+    elif obj_class in ('CHARACTER', 'CREATURE'):
+        ok, msg = animation_helpers.AnimationHelpers.apply_wind_animation(obj)
+        label = obj_class
+    else:
+        obj["fo4_object_type"] = obj_class
+        return True, [('INFO', f"[{obj_class}] '{obj.name}' is a static/weapon — no wind setup needed")], None
+
+    if ok:
+        return True, [('INFO', f"[{label}] {msg}")], (msg, 'INFO')
+    return False, [('ERROR', msg)], None
+
+
 class FO4_OT_GenerateWindWeights(Operator):
     """Generate a wind/vortex weight group for the active mesh"""
     bl_idname = "fo4.generate_wind_weights"
@@ -3424,101 +3719,58 @@ class FO4_OT_GenerateWindWeights(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        obj = context.active_object
-        if not obj or obj.type != 'MESH':
-            self.report({'ERROR'}, "Select a mesh object")
-            return {'CANCELLED'}
-
-        ok, msg = animation_helpers.AnimationHelpers.generate_wind_weights(obj, use_mesh_inspector=True)
-        if ok:
-            self.report({'INFO'}, msg)
-            _notify(msg, 'INFO')
-            return {'FINISHED'}
-        else:
-            self.report({'ERROR'}, msg)
-            _notify(msg, 'ERROR')
-            return {'CANCELLED'}
+        ok, reports, notif = _run_wind_weights(context, batch=False)
+        for level, msg in reports:
+            self.report({level}, msg)
+        if notif:
+            _notify(*notif)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_AutoWeightPaint(Operator):
-    """Automatically skin a mesh to the selected FO4 armature"""
+    """Automatically skin a mesh (or all selected meshes) to the selected FO4 armature"""
     bl_idname = "fo4.auto_weight_paint"
     bl_label = "Auto Weight Paint"
     bl_options = {'REGISTER', 'UNDO'}
 
+    batch_selected: BoolProperty(
+        name="Batch (All Selected Meshes)",
+        description="Auto weight paint every selected mesh to the selected or parent armature",
+        default=False,
+    )
+
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        mesh = context.active_object
-        if not mesh or mesh.type != 'MESH':
-            self.report({'ERROR'}, "Select a mesh object first")
-            return {'CANCELLED'}
-
-        # try to find an armature in the selection or parent
-        arm = None
-        for obj in context.selected_objects:
-            if obj.type == 'ARMATURE':
-                arm = obj
-                break
-        if arm is None and mesh.parent and mesh.parent.type == 'ARMATURE':
-            arm = mesh.parent
-
-        if arm is None:
-            self.report({'ERROR'}, "No armature selected or parented")
-            return {'CANCELLED'}
-
-        ok, msg = animation_helpers.AnimationHelpers.auto_weight_paint(mesh, arm)
-        if ok:
-            self.report({'INFO'}, msg)
-            _notify(msg, 'INFO')
-            return {'FINISHED'}
-        else:
-            self.report({'ERROR'}, msg)
-            _notify(msg, 'ERROR')
-            return {'CANCELLED'}
+        ok, reports, notif = _run_auto_weight_paint(context, batch=self.batch_selected)
+        for level, msg in reports:
+            self.report({level}, msg)
+        if notif:
+            _notify(*notif)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_BatchGenerateWindWeights(Operator):
-    """Generate wind weights on all selected mesh objects"""
+    """Generate wind weights on all selected mesh objects (alias to shared wind backend)"""
     bl_idname = "fo4.batch_generate_wind_weights"
     bl_label = "Batch: Wind Weights"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
-        if not meshes:
-            self.report({'ERROR'}, "No mesh objects selected")
-            return {'CANCELLED'}
-        for m in meshes:
-            animation_helpers.AnimationHelpers.generate_wind_weights(m, use_mesh_inspector=True)
-        self.report({'INFO'}, f"Processed {len(meshes)} meshes")
-        return {'FINISHED'}
+        ok, reports, _notif = _run_wind_weights(context, batch=True)
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 class FO4_OT_BatchApplyWindAnimation(Operator):
-    """Apply wind animation to all selected mesh objects"""
+    """Apply wind animation to all selected mesh objects (alias to shared wind backend)"""
     bl_idname = "fo4.batch_apply_wind_animation"
     bl_label = "Batch: Wind Animation"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
-        if not meshes:
-            self.report({'ERROR'}, "No mesh objects selected")
-            return {'CANCELLED'}
-        for m in meshes:
-            animation_helpers.AnimationHelpers.apply_wind_animation(m)
-        self.report({'INFO'}, f"Processed {len(meshes)} meshes")
-        return {'FINISHED'}
+        ok, reports, _notif = _run_wind_animation(context, batch=True)
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 class FO4_OT_ScanWindReadiness(Operator):
     """Scan selected mesh(es) for problems that break wind animation.
@@ -3547,43 +3799,10 @@ class FO4_OT_ScanWindReadiness(Operator):
     )
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
-        if not meshes:
-            self.report({'ERROR'}, "No mesh objects selected")
-            return {'CANCELLED'}
-
-        AH = animation_helpers.AnimationHelpers
-        clean = 0
-        fixed = 0
-        still_bad = 0
-        for m in meshes:
-            if self.auto_fix:
-                ready, actions, remaining = AH.ensure_wind_ready(m, auto_fix=True)
-                if actions:
-                    fixed += 1
-                    self.report({'INFO'}, f"{m.name}: fixed — {', '.join(actions)}")
-                if remaining:
-                    still_bad += 1
-                    self.report({'WARNING'}, f"{m.name}: still needs — {'; '.join(remaining)}")
-                if ready and not actions:
-                    clean += 1
-            else:
-                ready, issues, _ = AH.scan_wind_readiness(m)
-                if ready:
-                    clean += 1
-                else:
-                    still_bad += 1
-                    self.report({'WARNING'}, f"{m.name}: {'; '.join(issues)}")
-
-        self.report(
-            {'INFO'},
-            f"Wind scan: {len(meshes)} mesh(es) — {clean} clean, "
-            f"{fixed} auto-fixed, {still_bad} need attention"
-        )
-        return {'FINISHED'}
+        ok, reports = _run_scan_wind_readiness(context, auto_fix=self.auto_fix)
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_TestWindDeformation(Operator):
@@ -3612,35 +3831,14 @@ class FO4_OT_TestWindDeformation(Operator):
     )
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
-        if not meshes:
-            self.report({'ERROR'}, "No mesh objects selected")
-            return {'CANCELLED'}
-
-        AH = animation_helpers.AnimationHelpers
-        passed = 0
-        failed = 0
-        for m in meshes:
-            ok, issues, flagged = AH.test_wind_deformation(
-                m, test_angle_deg=self.test_angle, stretch_threshold=self.stretch_threshold
-            )
-            if ok:
-                passed += 1
-            else:
-                failed += 1
-                note = f" (see '{m.name}' vertex group 'WindTestFailures')" if flagged else ""
-                self.report({'WARNING'}, f"{m.name}: {'; '.join(issues)}{note}")
-
-        self.report(
-            {'INFO'},
-            f"Wind deformation test: {len(meshes)} mesh(es) — {passed} passed, {failed} failed"
+        ok, reports, notif = _run_test_wind_deformation(
+            context, test_angle=self.test_angle, stretch_threshold=self.stretch_threshold
         )
-        _notify(f"Wind deformation test: {passed} passed, {failed} failed",
-                'INFO' if not failed else 'WARNING')
-        return {'FINISHED'}
+        for level, msg in reports:
+            self.report({level}, msg)
+        if notif:
+            _notify(*notif)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_WeldWindSeams(Operator):
@@ -3665,50 +3863,24 @@ class FO4_OT_WeldWindSeams(Operator):
     )
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
-        if not meshes:
-            self.report({'ERROR'}, "No mesh objects selected")
-            return {'CANCELLED'}
-
-        AH = animation_helpers.AnimationHelpers
-        total_welded = 0
-        for m in meshes:
-            welded, msg = AH.weld_wind_seams(m, epsilon=self.epsilon)
-            total_welded += welded
-            if welded:
-                self.report({'INFO'}, f"{m.name}: {msg}")
-
-        self.report({'INFO'}, f"Welded {total_welded} vertex(es) across {len(meshes)} mesh(es). "
-                              "Re-run wind generation before exporting.")
-        _notify(f"Weld Wind Seams: {total_welded} vertex(es) welded", 'INFO')
-        return {'FINISHED'}
+        ok, reports, notif = _run_weld_wind_seams(context, epsilon=self.epsilon)
+        for level, msg in reports:
+            self.report({level}, msg)
+        if notif:
+            _notify(*notif)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_BatchAutoWeightPaint(Operator):
-    """Auto weight paint all selected meshes to the first armature found"""
+    """Auto weight paint all selected meshes to the first armature found (alias to shared backend)"""
     bl_idname = "fo4.batch_auto_weight_paint"
     bl_label = "Batch: Auto Weight Paint"
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
-        arm = next((o for o in context.selected_objects if o.type == 'ARMATURE'), None)
-        if not arm and meshes:
-            # try parent of first mesh
-            if meshes[0].parent and meshes[0].parent.type == 'ARMATURE':
-                arm = meshes[0].parent
-        if not meshes or not arm:
-            self.report({'ERROR'}, "Need at least one mesh and an armature")
-            return {'CANCELLED'}
-        for m in meshes:
-            animation_helpers.AnimationHelpers.auto_weight_paint(m, arm)
-        self.report({'INFO'}, f"Processed {len(meshes)} meshes")
-        return {'FINISHED'}
+        ok, reports, _notif = _run_auto_weight_paint(context, batch=True)
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_BatchImportNifs(Operator):
@@ -3812,25 +3984,10 @@ class FO4_OT_BatchFixWindVertexColors(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
-        if not meshes:
-            self.report({'ERROR'}, "Select at least one mesh")
-            return {'CANCELLED'}
-        ok_count, failures = 0, []
-        for m in meshes:
-            ok, msg = animation_helpers.AnimationHelpers.apply_wind_vertex_colors(m)
-            if ok:
-                ok_count += 1
-            else:
-                failures.append(f"{m.name}: {msg}")
-        if failures:
-            self.report({'WARNING'}, f"Fixed {ok_count}/{len(meshes)} meshes; skipped: {', '.join(failures)}")
-        else:
-            self.report({'INFO'}, f"Fixed wind vertex colors on {ok_count} meshes")
-        return {'FINISHED'}
+        ok, reports = _run_wind_vertex_colors(context, batch=True)
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_BatchSetStaticNoWind(Operator):
@@ -3840,25 +3997,10 @@ class FO4_OT_BatchSetStaticNoWind(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
-        if not meshes:
-            self.report({'ERROR'}, "Select at least one mesh")
-            return {'CANCELLED'}
-        ok_count, failures = 0, []
-        for m in meshes:
-            ok, msg = animation_helpers.AnimationHelpers.set_static_wind_weight(m)
-            if ok:
-                ok_count += 1
-            else:
-                failures.append(f"{m.name}: {msg}")
-        if failures:
-            self.report({'WARNING'}, f"Set {ok_count}/{len(meshes)} meshes static; skipped: {', '.join(failures)}")
-        else:
-            self.report({'INFO'}, f"Set {ok_count} meshes to static (no wind)")
-        return {'FINISHED'}
+        ok, reports = _run_static_no_wind(context, batch=True)
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_ToggleWindPreview(Operator):
@@ -3867,17 +4009,10 @@ class FO4_OT_ToggleWindPreview(Operator):
     bl_label = "Toggle Wind Preview"
 
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        # Try to start; if already running, stop instead.
-        ok, msg = animation_helpers.AnimationHelpers.start_wind_preview()
-        if not ok:
-            ok2, msg2 = animation_helpers.AnimationHelpers.stop_wind_preview()
-            self.report({'INFO'}, msg2 if ok2 else msg)
-        else:
-            self.report({'INFO'}, msg)
-        return {'FINISHED'}
+        ok, reports = _run_toggle_wind_preview(context)
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_ApplyWindAnimation(Operator):
@@ -3924,30 +4059,19 @@ class FO4_OT_ApplyWindAnimation(Operator):
             layout.prop(self, "amplitude")
             layout.prop(self, "period")
             layout.prop(self, "axis")
-    
+
     def execute(self, context):
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        # apply presets if selected
         if self.preset in _WIND_ANIM_PRESETS:
             self.amplitude, self.period = _WIND_ANIM_PRESETS[self.preset]
-
-        mesh = context.active_object
-        if not mesh or mesh.type != 'MESH':
-            self.report({'ERROR'}, "Select a mesh object first")
-            return {'CANCELLED'}
-        ok, msg = animation_helpers.AnimationHelpers.apply_wind_animation(
-            mesh, self.amplitude, self.period, self.axis
+        ok, reports, notif = _run_wind_animation(
+            context, preset=self.preset, amplitude=self.amplitude,
+            period=self.period, axis=self.axis, batch=False
         )
-        if ok:
-            self.report({'INFO'}, msg)
-            _notify(msg, 'INFO')
-            return {'FINISHED'}
-        else:
-            self.report({'ERROR'}, msg)
-            _notify(msg, 'ERROR')
-            return {'CANCELLED'}
+        for level, msg in reports:
+            self.report({level}, msg)
+        if notif:
+            _notify(*notif)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 class FO4_OT_DetectObjectType(Operator):
     """Detect and tag this object's FO4 class (vegetation / character / creature / static)"""
@@ -4053,82 +4177,18 @@ class FO4_OT_VegetationWindSetup(Operator):
         layout.prop(self, "apply_all_selected")
 
     def execute(self, context):
-        # Resolve preset
-        amp, per = self.amplitude, self.period
-        preset_map = {
-            'GRASS':       (0.10,  40.0),
-            'SHRUB':       (0.15,  80.0),
-            'TREE':        (0.30, 120.0),
-            'SHRUB_STORM': (0.24,  55.0),
-            'TREE_STORM':  (0.42,  85.0),
-            # Underwater vegetation (kelp/seaweed/soft coral) does not use a
-            # different in-engine system -- FO4's ocean/water animation is the
-            # water material/effect itself (animated normals, foam, waves),
-            # completely separate from the vertex-wind system driving grass,
-            # shrubs, and trees. The only practical way to make underwater
-            # plants gently move is to reuse this same wind-vegetation
-            # plumbing and tune it to read as a slow current: much lower
-            # amplitude and a much longer period than any above-water preset,
-            # so the plant drifts and recovers gradually instead of gusting.
-            # This is an approximation only -- FO4's wind direction/strength
-            # is global above-water environmental wind, so it will NOT
-            # automatically match the ocean's visible wave direction.
-            'KELP':        (0.09, 170.0),
-            'CORAL_SOFT':  (0.08, 140.0),
-        }
-        if self.preset in preset_map:
-            amp, per = preset_map[self.preset]
-
-        targets = (
-            [o for o in context.selected_objects if o.type == 'MESH']
-            if self.apply_all_selected
-            else ([context.active_object]
-                  if context.active_object and context.active_object.type == 'MESH'
-                  else [])
+        ok, reports = _run_vegetation_wind(
+            context,
+            preset=self.preset,
+            amplitude=self.amplitude,
+            period=self.period,
+            apply_all_selected=self.apply_all_selected,
+            wind_type=self.wind_type,
+            reference_nif=self.reference_nif,
         )
-        if not targets:
-            self.report({'ERROR'}, "Select at least one mesh object")
-            return {'CANCELLED'}
-
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-
-        ok_count = 0
-        case_notes = {}
-        # A preset implies its type unless the user picked one explicitly.
-        _preset_type = {'GRASS': 'GRASS', 'SHRUB': 'SHRUB', 'SHRUB_STORM': 'SHRUB',
-                        'TREE': 'TREE', 'TREE_STORM': 'TREE',
-                        'KELP': 'WATER', 'CORAL_SOFT': 'WATER'}.get(self.preset, 'AUTO')
-        _wtype = self.wind_type if self.wind_type != 'AUTO' else _preset_type
-        for obj in targets:
-            # The Water Plant type already caps the wind at 50% (vanilla);
-            # soft coral goes a bit lower on top of that (35% overall).
-            alpha_scale = {'KELP': 1.0, 'CORAL_SOFT': 0.7}.get(self.preset, 1.0)
-            _ref = bpy.path.abspath(self.reference_nif) if self.reference_nif else None
-            ok, msg = animation_helpers.AnimationHelpers.apply_vegetation_wind(
-                obj, amp, per, alpha_scale=alpha_scale, plant_type=_wtype,
-                reference_nif=_ref)
-            if ok:
-                msg += f" [wind type: {obj.get('fo4_wind_type', _wtype)}]"
-            if alpha_scale < 1.0:
-                obj["fo4_underwater"] = True
-            if ok:
-                ok_count += 1
-                if " | Detected:" in msg:
-                    note = msg.split(" | Detected:", 1)[1].split(" [wind type:", 1)[0]
-                    case_notes[note] = case_notes.get(note, 0) + 1
-                _notify(msg, 'INFO')
-            else:
-                self.report({'WARNING'}, f"{obj.name}: {msg}")
-
-        summary = f"Vegetation wind applied to {ok_count}/{len(targets)} mesh(es)"
-        if case_notes:
-            summary += " | Detected:" + " /".join(
-                f"{note} ({count})" if len(targets) > 1 else note
-                for note, count in case_notes.items())
-        self.report({'INFO'}, summary)
-        return {'FINISHED'} if ok_count else {'CANCELLED'}
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_FixWindVertexColors(Operator):
@@ -4144,15 +4204,9 @@ class FO4_OT_FixWindVertexColors(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        obj = context.active_object
-        if not obj or obj.type != 'MESH':
-            self.report({'ERROR'}, "Select a mesh object")
-            return {'CANCELLED'}
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        ok, msg = animation_helpers.AnimationHelpers.apply_wind_vertex_colors(obj)
-        self.report({'INFO'} if ok else {'WARNING'}, msg)
+        ok, reports = _run_wind_vertex_colors(context, batch=False)
+        for level, msg in reports:
+            self.report({level}, msg)
         return {'FINISHED'} if ok else {'CANCELLED'}
 
 
@@ -4164,15 +4218,9 @@ class FO4_OT_SetStaticNoWind(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        obj = context.active_object
-        if not obj or obj.type != 'MESH':
-            self.report({'ERROR'}, "Select a mesh object")
-            return {'CANCELLED'}
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-        ok, msg = animation_helpers.AnimationHelpers.set_static_wind_weight(obj)
-        self.report({'INFO'} if ok else {'WARNING'}, msg)
+        ok, reports = _run_static_no_wind(context, batch=False)
+        for level, msg in reports:
+            self.report({level}, msg)
         return {'FINISHED'} if ok else {'CANCELLED'}
 
 
@@ -4205,48 +4253,12 @@ class FO4_OT_SmartWindSetup(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        obj = context.active_object
-        if not obj or obj.type != 'MESH':
-            self.report({'ERROR'}, "Select a mesh object")
-            return {'CANCELLED'}
-        if not export_helpers:
-            self.report({'ERROR'}, "Export helpers not available")
-            return {'CANCELLED'}
-        if not animation_helpers:
-            self.report({'ERROR'}, "animation_helpers module failed to load")
-            return {'CANCELLED'}
-
-        obj_class = export_helpers.ExportHelpers.detect_fo4_object_class(obj)
-
-        # Underwater vegetation (kelp, seaweed, soft coral, algae...) uses the same
-        # FO4 vertex-wind system as land plants -- FO4 has no separate water-current
-        # animation for meshes -- but needs the slow, broad KELP tuning instead of
-        # the default land sway. Detected by name/material keywords or an explicit
-        # fo4_underwater custom property so Smart Wind picks it automatically.
-        if obj_class == 'VEGETATION' and _looks_underwater(obj):
-            ok, msg = animation_helpers.AnimationHelpers.apply_vegetation_wind(
-                obj, 0.09, 170.0, alpha_scale=1.0, plant_type='WATER')
-            obj["fo4_underwater"] = True
-            label = "UNDERWATER VEGETATION (Kelp current)"
-        elif obj_class == 'VEGETATION':
-            ok, msg = animation_helpers.AnimationHelpers.apply_vegetation_wind(obj)
-            label = "VEGETATION"
-        elif obj_class in ('CHARACTER', 'CREATURE'):
-            ok, msg = animation_helpers.AnimationHelpers.apply_wind_animation(obj)
-            label = obj_class
-        else:
-            # STATIC or WEAPON — no wind needed
-            obj["fo4_object_type"] = obj_class
-            self.report({'INFO'}, f"[{obj_class}] '{obj.name}' is a static/weapon — no wind setup needed")
-            return {'FINISHED'}
-
-        if ok:
-            _notify(msg, 'INFO')
-            self.report({'INFO'}, f"[{label}] {msg}")
-            return {'FINISHED'}
-        else:
-            self.report({'ERROR'}, msg)
-            return {'CANCELLED'}
+        ok, reports, notif = _run_smart_wind_setup(context)
+        for level, msg in reports:
+            self.report({level}, msg)
+        if notif:
+            _notify(*notif)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 # ── Vegetation Leaf-Card Setup ───────────────────────────────────────────────
@@ -5657,15 +5669,55 @@ class FO4_OT_ValidateExport(Operator):
 
 
 
+def _run_batch_export_animations(context):
+    """Shared batch runner for exporting all selected armatures via export_animation_havok2fbx."""
+    armatures = [o for o in context.selected_objects if o.type == 'ARMATURE']
+    if not armatures:
+        return False, [('ERROR', "Select one or more armature objects")]
+    success_count, failed_count = 0, 0
+    reports = []
+    for arm in armatures:
+        bpy.ops.object.select_all(action='DESELECT')
+        arm.select_set(True)
+        context.view_layer.objects.active = arm
+        try:
+            result = bpy.ops.fo4.export_animation_havok2fbx(batch_selected=False)
+            if 'FINISHED' in result:
+                success_count += 1
+            else:
+                failed_count += 1
+        except Exception as e:
+            failed_count += 1
+            reports.append(('WARNING', f"{arm.name}: {str(e)}"))
+    for arm in armatures:
+        arm.select_set(True)
+    reports.append(('INFO',
+                    f"Batch animation export: {success_count} started, {failed_count} failed "
+                    "(HKX conversion for each runs in the background)"))
+    return True, reports
+
+
 class FO4_OT_ExportAnimationHavok2FBX(Operator):
-    """Export the active armature animation to FBX and optionally convert to HKX via ck-cmd or Havok2FBX."""
+    """Export the active (or all selected) armature animation(s) to FBX and optionally convert to HKX via ck-cmd or Havok2FBX."""
     bl_idname = "fo4.export_animation_havok2fbx"
     bl_label = "Export Animation (FBX → HKX)"
     bl_options = {'REGISTER'}
 
+    batch_selected: BoolProperty(
+        name="Batch (All Selected Armatures)",
+        description="Export every selected armature's active action one at a time",
+        default=False,
+    )
+
     def execute(self, context):
         import os
         import tempfile
+
+        if self.batch_selected:
+            ok, reports = _run_batch_export_animations(context)
+            for level, msg in reports:
+                self.report({level}, msg)
+            return {'FINISHED'} if ok else {'CANCELLED'}
 
         scene = context.scene
         obj = context.active_object
@@ -5920,40 +5972,16 @@ class FO4_OT_ExportAnimationHavok2FBX(Operator):
 
 class FO4_OT_BatchExportAnimations(Operator):
     """Run 'Export Animation (FBX -> HKX)' for every selected armature's
-    current action, one at a time -- same per-armature export+convert
-    steps as the single-object operator, looped."""
+    current action, one at a time (alias to shared batch runner)."""
     bl_idname = "fo4.batch_export_animations"
     bl_label = "Batch Export Animations"
     bl_options = {'REGISTER'}
 
     def execute(self, context):
-        armatures = [o for o in context.selected_objects if o.type == 'ARMATURE']
-        if not armatures:
-            self.report({'ERROR'}, "Select one or more armature objects")
-            return {'CANCELLED'}
-
-        success_count, failed_count = 0, 0
-        for arm in armatures:
-            bpy.ops.object.select_all(action='DESELECT')
-            arm.select_set(True)
-            context.view_layer.objects.active = arm
-            try:
-                result = bpy.ops.fo4.export_animation_havok2fbx()
-                if 'FINISHED' in result:
-                    success_count += 1
-                else:
-                    failed_count += 1
-            except Exception as e:
-                failed_count += 1
-                self.report({'WARNING'}, f"{arm.name}: {str(e)}")
-
-        for arm in armatures:
-            arm.select_set(True)
-
-        self.report({'INFO'},
-            f"Batch animation export: {success_count} started, {failed_count} failed "
-            "(HKX conversion for each runs in the background)")
-        return {'FINISHED'}
+        ok, reports = _run_batch_export_animations(context)
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_ImportHavokAnimation(Operator):
@@ -16523,6 +16551,37 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
     bl_label  = "Smart Wind + FO4 Export Prep"
     bl_options = {'REGISTER', 'UNDO'}
 
+    wind_action: bpy.props.EnumProperty(
+        name="Wind Action",
+        description="Unified Stage 7 Wind front door — choose automatic Inspector wind prep or a specific wind tool",
+        items=[
+            ('SMART_PREP', "Smart Wind + Export Prep (Inspector)",
+             "Classify mesh (SOLID_3D / SOLID_WITH_CARDS / CARDS_ONLY), set vegetation wind & run diagnostics"),
+            ('VEG_WIND', "Vegetation Wind (Vertex Groups + Alpha)",
+             "Apply FO4 procedural vertex-group + vertex-alpha wind using Inspector case and preset/wind type"),
+            ('SMART_AUTO', "Smart Wind Auto-Detect (Veg / Creature / Static)",
+             "Auto-detect vegetation, underwater kelp, creature, or static and apply matching wind"),
+            ('WEIGHTS_ONLY', "Generate Wind Weights Only",
+             "Generate the Wind vertex-group gradient via Mesh Inspector without running diagnostics"),
+            ('FIX_VERTEX_COLORS', "Fix Wind Vertex Colors (Stop Breathing)",
+             "Mirror existing Wind vertex-group weights into vertex-color alpha"),
+            ('STATIC_NO_WIND', "Vertex Colors, No Wind (Static)",
+             "Keep vertex tint with solid alpha, no Wind group, BGSM tree flag off"),
+            ('BONE_ANIM', "Wind Bone Animation (Preview / Creature)",
+             "Add a Blender Wind-bone armature animation"),
+            ('TREE_VANILLA', "Tree Wind: Wood Still, Cards Sway",
+             "Active trunk mesh = 0 (still); other selected leaf-card meshes ramp 0..1"),
+            ('SCAN_READINESS', "Scan Wind Readiness",
+             "Check selected meshes for unapplied scale/rotation, bad origin, or flat wind"),
+            ('TEST_DEFORM', "Test Wind Deformation",
+             "Bend the Wind bone to detect tearing/separating edges"),
+            ('WELD_SEAMS', "Weld Wind Seams (Targeted)",
+             "Weld only the unwelded seam pairs flagged by wind readiness"),
+            ('TOGGLE_PREVIEW', "Toggle Live Wind Preview",
+             "Start or stop viewport Wind-bone preview"),
+        ],
+        default='SMART_PREP',
+    )
     profile_override: bpy.props.EnumProperty(
         name="Wind Profile",
         description=(
@@ -16580,33 +16639,111 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
         ],
         default='AUTO',
     )
+    preset: bpy.props.EnumProperty(
+        name="Preset",
+        items=[
+            ('NONE',        'Custom',        ''),
+            ('GRASS',       'Grass',         'Light, fast sway'),
+            ('SHRUB',       'Shrub',         'Medium sway'),
+            ('TREE',        'Tree',          'Slow, heavy sway'),
+            ('SHRUB_SOFT',  'Shrub (Calm)',  'Subtle shrub sway'),
+            ('SHRUB_STORM', 'Shrub (Storm)', 'Aggressive shrub sway'),
+            ('TREE_CALM',   'Tree (Calm)',   'Subtle heavy-tree sway'),
+            ('TREE_STORM',  'Tree (Storm)',  'Heavy storm sway'),
+            ('KELP',        'Kelp / Seaweed (Current)', 'Gentle underwater drift'),
+            ('CORAL_SOFT',  'Soft Coral (Current)', 'Very subtle underwater sway'),
+        ],
+        default='NONE',
+    )
+    wind_type: bpy.props.EnumProperty(
+        name="Wind Type",
+        items=[
+            ('AUTO',   "Auto (inspect mesh)", "Uses Mesh Inspector geometry case (SOLID_3D / SOLID_WITH_CARDS / CARDS_ONLY)"),
+            ('TREE',   "Tree", ""),
+            ('SHRUB',  "Shrub / Bush", ""),
+            ('PLANT',  "Plant / Flower / Fungus", ""),
+            ('GRASS',  "Grass", ""),
+            ('WATER',  "Water Plant", ""),
+            ('SIGN',   "Hanging Sign", ""),
+            ('BANNER', "Banner / Flag", ""),
+            ('CLOTH',  "Cloth / Tent / Tarp", ""),
+            ('NET',    "Net", ""),
+            ('SAIL',   "Sail", ""),
+        ],
+        default='AUTO',
+    )
+    amplitude: bpy.props.FloatProperty(name="Amplitude", default=0.2, min=0.0, max=2.0)
+    period: bpy.props.FloatProperty(name="Period", default=60.0, min=1.0)
+    axis: bpy.props.EnumProperty(
+        name="Axis",
+        items=[('X', 'X', ''), ('Y', 'Y', ''), ('Z', 'Z', '')],
+        default='X',
+    )
+    reference_nif: StringProperty(name="Keep Wind From", subtype='FILE_PATH', default="")
+    auto_fix: bpy.props.BoolProperty(name="Auto-fix (apply transforms, fix origin)", default=False)
+    test_angle: bpy.props.FloatProperty(name="Test Bend Angle (deg)", default=15.0, min=1.0, max=45.0)
+    stretch_threshold: bpy.props.FloatProperty(name="Stretch Threshold", default=0.3, min=0.05, max=1.0)
+    epsilon: bpy.props.FloatProperty(name="Seam Distance", default=0.001, min=0.0001, max=0.1)
 
     def invoke(self, context, event):
         obj = context.active_object
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "Select a mesh object first")
             return {'CANCELLED'}
-        return context.window_manager.invoke_props_dialog(self, width=380)
+        if not self.reference_nif:
+            self.reference_nif = obj.get("fo4_wind_reference", "")
+        self._inspector_case, self._inspector_note = _inspect_wind_body_case(obj)
+        return context.window_manager.invoke_props_dialog(self, width=420)
 
     def draw(self, context):
         layout = self.layout
         obj = context.active_object
 
-        # Show the auto-detected profile so the user can review it before clicking OK.
         if obj and obj.type == 'MESH':
             detected = _detect_wind_profile(obj)
             info_col = layout.column(align=True)
             info_col.scale_y = 0.8
             info_col.label(text=f"Mesh: {obj.name}", icon='MESH_DATA')
             info_col.label(text=f"Auto-detected profile: {detected}", icon='FORCE_WIND')
+            note = getattr(self, "_inspector_note", "")
+            if note:
+                info_col.label(text=f"Inspector: {note}", icon='VIEWZOOM')
 
-        layout.separator(factor=0.5)
-        layout.prop(self, "profile_override")
-        layout.prop(self, "apply_wind_armature")
-        layout.prop(self, "add_vertex_colors")
-        layout.prop(self, "wind_tuning")
-        layout.separator(factor=0.5)
-        layout.prop(self, "process_selected", icon='RESTRICT_SELECT_OFF')
+        layout.separator(factor=0.4)
+        layout.prop(self, "wind_action")
+        layout.separator(factor=0.3)
+
+        act = self.wind_action
+        if act == 'SMART_PREP':
+            layout.prop(self, "profile_override")
+            layout.prop(self, "apply_wind_armature")
+            layout.prop(self, "add_vertex_colors")
+            layout.prop(self, "wind_tuning")
+            layout.prop(self, "process_selected", icon='RESTRICT_SELECT_OFF')
+        elif act == 'VEG_WIND':
+            layout.prop(self, "preset")
+            layout.prop(self, "wind_type")
+            layout.prop(self, "reference_nif")
+            if self.preset == 'NONE':
+                layout.prop(self, "amplitude")
+                layout.prop(self, "period")
+            layout.prop(self, "process_selected", icon='RESTRICT_SELECT_OFF')
+        elif act == 'BONE_ANIM':
+            layout.prop(self, "preset")
+            if self.preset == 'NONE':
+                layout.prop(self, "amplitude")
+                layout.prop(self, "period")
+                layout.prop(self, "axis")
+            layout.prop(self, "process_selected", icon='RESTRICT_SELECT_OFF')
+        elif act in ('WEIGHTS_ONLY', 'FIX_VERTEX_COLORS', 'STATIC_NO_WIND'):
+            layout.prop(self, "process_selected", icon='RESTRICT_SELECT_OFF')
+        elif act == 'SCAN_READINESS':
+            layout.prop(self, "auto_fix")
+        elif act == 'TEST_DEFORM':
+            layout.prop(self, "test_angle")
+            layout.prop(self, "stretch_threshold")
+        elif act == 'WELD_SEAMS':
+            layout.prop(self, "epsilon")
 
     # ------------------------------------------------------------------
     # Helpers
@@ -16785,6 +16922,83 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
     # ------------------------------------------------------------------
 
     def execute(self, context):  # noqa: C901 - intentionally long
+        act = self.wind_action
+        if act != 'SMART_PREP':
+            if act == 'VEG_WIND':
+                ok, reports = _run_vegetation_wind(
+                    context, preset=self.preset, amplitude=self.amplitude,
+                    period=self.period, apply_all_selected=self.process_selected,
+                    wind_type=self.wind_type, reference_nif=self.reference_nif,
+                )
+                for level, msg in reports:
+                    self.report({level}, msg)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'SMART_AUTO':
+                ok, reports, notif = _run_smart_wind_setup(context)
+                for level, msg in reports:
+                    self.report({level}, msg)
+                if notif:
+                    _notify(*notif)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'WEIGHTS_ONLY':
+                ok, reports, notif = _run_wind_weights(context, batch=self.process_selected)
+                for level, msg in reports:
+                    self.report({level}, msg)
+                if notif:
+                    _notify(*notif)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'FIX_VERTEX_COLORS':
+                ok, reports = _run_wind_vertex_colors(context, batch=self.process_selected)
+                for level, msg in reports:
+                    self.report({level}, msg)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'STATIC_NO_WIND':
+                ok, reports = _run_static_no_wind(context, batch=self.process_selected)
+                for level, msg in reports:
+                    self.report({level}, msg)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'BONE_ANIM':
+                ok, reports, notif = _run_wind_animation(
+                    context, preset=self.preset, amplitude=self.amplitude,
+                    period=self.period, axis=self.axis, batch=self.process_selected,
+                )
+                for level, msg in reports:
+                    self.report({level}, msg)
+                if notif:
+                    _notify(*notif)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'TREE_VANILLA':
+                from . import fo4_tree_tools as _tt
+                ok, level, msg = _tt.apply_tree_wind_vanilla(context)
+                self.report({level}, msg)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'SCAN_READINESS':
+                ok, reports = _run_scan_wind_readiness(context, auto_fix=self.auto_fix)
+                for level, msg in reports:
+                    self.report({level}, msg)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'TEST_DEFORM':
+                ok, reports, notif = _run_test_wind_deformation(
+                    context, test_angle=self.test_angle, stretch_threshold=self.stretch_threshold
+                )
+                for level, msg in reports:
+                    self.report({level}, msg)
+                if notif:
+                    _notify(*notif)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'WELD_SEAMS':
+                ok, reports, notif = _run_weld_wind_seams(context, epsilon=self.epsilon)
+                for level, msg in reports:
+                    self.report({level}, msg)
+                if notif:
+                    _notify(*notif)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if act == 'TOGGLE_PREVIEW':
+                ok, reports = _run_toggle_wind_preview(context)
+                for level, msg in reports:
+                    self.report({level}, msg)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+
         # Collect the objects to process
         if self.process_selected:
             objects = [o for o in context.selected_objects if o.type == 'MESH']

@@ -2039,82 +2039,25 @@ class FO4_PT_AnimationPanel(_FO4SubPanel):
         row2 = thick_box.row()
         row2.operator("fo4.thicken_selected_planes", text="Batch — All Selected", icon='MOD_ARRAY')
 
-        # ── Wind / Animation Setup ────────────────────────────────────────────
+        # ── Wind & Animation Setup (unified in 7. Wind, Rig & Animation) ──────
         wind_box = layout.box()
         wind_box.label(text="Wind & Animation Setup", icon='FORCE_WIND')
-
-        # Show detected object type when a mesh is active
-        active = context.active_object
-        _export_helpers = _safe_import("export_helpers")
-        if active and active.type == 'MESH' and _export_helpers:
-            try:
-                obj_class = _export_helpers.ExportHelpers.detect_fo4_object_class(active)
-            except Exception:
-                obj_class = active.get("fo4_object_type", "UNKNOWN")
-            type_row = wind_box.row()
-            type_row.label(text=f"Detected type: {obj_class}", icon='OBJECT_DATA')
-
-        hint_col = wind_box.column(align=True)
-        hint_col.scale_y = 0.75
-        hint_col.label(text="Vegetation: vertex group wind — no armature needed.", icon='DOT')
-        hint_col.label(text="Creature/Character: bone armature animation.", icon='DOT')
-
-        # Smart auto-detect button (large)
-        auto_row = wind_box.row()
-        auto_row.enabled = bool(has_mesh)
-        auto_row.scale_y = 1.4
-        auto_row.operator("fo4.smart_wind_setup",
-                          text="Smart Wind Setup (Auto-Detect)", icon='FORCE_WIND')
-
+        sub_w = wind_box.column(align=True)
+        sub_w.scale_y = 0.78
+        sub_w.label(text="Use 7. Wind, Rig & Animation → Prepare Wind —", icon='INFO')
+        sub_w.label(text="handles Inspector wind (SOLID_3D / Cards), vertex colors,", icon='BLANK1')
+        sub_w.label(text="static no-wind, bone preview, readiness scan & batch.", icon='BLANK1')
+        wrow = wind_box.row(align=True)
+        wrow.enabled = bool(has_mesh)
+        wrow.scale_y = 1.25
+        wrow.operator("fo4.smart_prepare_wind_mesh",
+                      text="Prepare Wind (Inspector Auto / All Modes)", icon='FORCE_WIND')
+        util_row = wind_box.row(align=True)
+        util_row.enabled = bool(has_mesh)
+        util_row.operator("fo4.inspect_mesh", text="Inspect Mesh", icon='VIEWZOOM')
+        util_row.operator("fo4.detect_object_type", text="Tag Object Type", icon='OBJECT_DATA')
         wind_box.separator(factor=0.3)
-
-        # Type-specific buttons
-        type_col = wind_box.column(align=True)
-        type_col.enabled = bool(has_mesh)
-        type_col.label(text="Vegetation (no armature):", icon='PARTICLE_POINT')
-        type_col.operator("fo4.inspect_mesh", icon='VIEWZOOM')
-        veg_row = type_col.row(align=True)
-        veg_row.operator("fo4.vegetation_wind_setup",
-                         text="Vegetation Wind (Vertex Groups)", icon='FORCE_WIND')
-        veg_row.operator("fo4.generate_wind_weights",
-                         text="", icon='WPAINT_HLT')
-        uw_row = type_col.row(align=True)
-        op = uw_row.operator("fo4.vegetation_wind_setup",
-                             text="Underwater: Kelp / Seaweed", icon='MOD_OCEAN')
-        op.preset = 'KELP'
-        op = uw_row.operator("fo4.vegetation_wind_setup",
-                             text="Soft Coral", icon='MOD_OCEAN')
-        op.preset = 'CORAL_SOFT'
-        type_col.operator("fo4.fix_wind_vertex_colors",
-                          text="Fix Wind Vertex Colors (stops breathing)", icon='VPAINT_HLT')
-        type_col.operator("fo4.set_static_no_wind",
-                          text="Vertex Colors, No Wind (Static)", icon='LOCKED')
-
-        type_col.separator(factor=0.4)
-        type_col.label(text="Creatures / Characters (armature):", icon='ARMATURE_DATA')
-        arm_row = type_col.row(align=True)
-        arm_row.operator("fo4.apply_wind_animation",
-                         text="Wind Bone Animation", icon='ANIM')
-        arm_row.operator("fo4.auto_weight_paint",
-                         text="Auto Weight Paint", icon='WPAINT_HLT')
-
-        type_col.separator(factor=0.4)
-        type_col.operator("fo4.detect_object_type",
-                          text="Tag Object Type", icon='OBJECT_DATA')
-
-        wind_box.separator()
-        wind_box.label(text="Batch Operations", icon='SEQ_SEQUENCER')
         wind_box.operator("fo4.batch_import_nifs", text="Batch Import NIFs...", icon='IMPORT')
-        if ENABLE_BATCH_WIND_TOOLS:
-            row = wind_box.row()
-            row.operator("fo4.batch_generate_wind_weights", text="Batch Wind Weights")
-            row.operator("fo4.batch_apply_wind_animation", text="Batch Wind Anim")
-            wind_box.operator("fo4.batch_auto_weight_paint", text="Batch Auto-Weight")
-            row2 = wind_box.row()
-            row2.operator("fo4.batch_fix_wind_vertex_colors", text="Batch Vertex Colors (Wind)")
-            row2.operator("fo4.batch_set_static_no_wind", text="Batch Vertex Colors (Static)")
-            wind_box.operator("fo4.scan_wind_readiness", text="Scan Wind Readiness", icon='CHECKMARK')
-            wind_box.operator("fo4.toggle_wind_preview", text="Toggle Wind Preview", icon='PLAY')
 
         # Motion Generation section
         layout.separator()
@@ -3174,18 +3117,11 @@ class FO4_PT_ExportPanel(_FO4SubPanel):
         act_box = layout.box()
         act_box.label(text="Export", icon='EXPORT')
 
-        # One-click prep button: auto-detects wind profile, fixes diagnostics,
-        # sets vegetation flags, and confirms the mesh is CK-ready.
-        prep_row = act_box.row(align=True)
-        prep_row.enabled = bool(has_mesh)
-        prep_row.scale_y = 1.2
-        prep_row.operator(
-            "fo4.smart_prepare_wind_mesh",
-            text="Smart Wind + Export Prep",
-            icon='FORCE_WIND',
-        )
-
-        act_box.separator(factor=0.4)
+        # Wind prep now lives in Stage 7 (7. Wind, Rig & Animation)
+        prep_note = act_box.column(align=True)
+        prep_note.scale_y = 0.78
+        prep_note.label(text="Wind setup & export prep: 7. Wind, Rig & Animation → Prepare Wind.", icon='INFO')
+        act_box.separator(factor=0.3)
 
         row = act_box.row(align=True)
         row.enabled = bool(has_mesh)
