@@ -16422,7 +16422,7 @@ class FO4_OT_AutoFixDiagnostics(Operator):
     Run 'Run Scene Diagnostics' first to populate the issue list.
     """
     bl_idname = "fo4.auto_fix_diagnostics"
-    bl_label  = "Auto-Fix Issues"
+    bl_label  = "Auto-Fix Scene Issues"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
@@ -17913,7 +17913,7 @@ class FO4_OT_ValidateNavMesh(Operator):
     Results are printed to the System Console and reported in the status bar.
     """
     bl_idname = "fo4.validate_navmesh"
-    bl_label  = "Validate NavMesh"
+    bl_label  = "Validate NavMesh (Full CK Check)"
     bl_options = {'REGISTER'}
 
     tag_on_pass: BoolProperty(

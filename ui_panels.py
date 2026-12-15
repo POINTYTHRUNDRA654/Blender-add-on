@@ -5298,8 +5298,8 @@ class FO4_PT_NavMeshPanel(_FO4SubPanel):
         gen.operator("fo4.generate_navmesh", text="Generate NavMesh from Selected", icon='PLAY')
         box.separator(factor=0.3)
         val = box.row(align=True); val.enabled = obj is not None and obj.type == 'MESH'
-        val.operator("fo4.validate_navmesh",  text="CK Validate", icon='CHECKMARK')
-        val.operator("fo4.validate_navmesh2", text="Limits",      icon='INFO')
+        val.operator("fo4.validate_navmesh",  text="Full CK Check", icon='CHECKMARK')
+        val.operator("fo4.validate_navmesh2", text="FO4 Limits",  icon='INFO')
         val.operator("fo4.decimate_navmesh",  text="Decimate",    icon='MOD_DECIM')
         cover = box.box(); cover.label(text="Cover Markers", icon='ANCHOR_CENTER')
         row = cover.row(align=True)

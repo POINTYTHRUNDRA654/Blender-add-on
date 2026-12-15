@@ -281,7 +281,7 @@ class FO4_OT_GenerateNavMesh(bpy.types.Operator):
 class FO4_OT_ValidateNavMesh2(bpy.types.Operator):
     """Validate the active navmesh against FO4 limits."""
     bl_idname  = "fo4.validate_navmesh2"
-    bl_label   = "Validate NavMesh"
+    bl_label   = "Validate NavMesh (FO4 Limits)"
     bl_options = {'REGISTER'}
 
     def execute(self, context):

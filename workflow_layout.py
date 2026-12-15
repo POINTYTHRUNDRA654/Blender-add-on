@@ -80,65 +80,65 @@ STAGES = [
 ]
 
 # existing panel idname -> stage idname, in the order they should appear inside the stage
-MOVE = [
-    # 1 Get a Mesh
+MOVE = [   # inside each stage: the order the work is done (Billy 2026-12-15: "moving down = the next process")
+    # 1 Get a Mesh: bring in a game/own mesh, check its scale, else generate one
+    ("FO4_PT_game_assets_library_panel", "FO4_PT_stage_1_get_mesh"),
+    ("FO4_PT_reference_objects_panel", "FO4_PT_stage_1_get_mesh"),
     ("FO4_PT_image_to_mesh_panel", "FO4_PT_stage_1_get_mesh"),
     ("FO4_PT_setup_ai_hunyuan3d", "FO4_PT_stage_1_get_mesh"),
     ("FO4_PT_setup_ai_shap_e", "FO4_PT_stage_1_get_mesh"),
     ("FO4_PT_setup_ai_point_e", "FO4_PT_stage_1_get_mesh"),
     ("FO4_PT_setup_ai_gradio", "FO4_PT_stage_1_get_mesh"),
-    ("FO4_PT_game_assets_library_panel", "FO4_PT_stage_1_get_mesh"),
-    ("FO4_PT_reference_objects_panel", "FO4_PT_stage_1_get_mesh"),
-    # 2 Inspect
+    # 2 Inspect: quick rules -> full health -> whole scene -> advice
     ("FO4_PT_mossy_mesh_check", "FO4_PT_stage_2_inspect"),
     ("FO4_PT_diagnostics_panel", "FO4_PT_stage_2_inspect"),
     ("FO4_PT_scene_diagnostics_panel", "FO4_PT_stage_2_inspect"),
     ("FO4_PT_advisor_panel", "FO4_PT_stage_2_inspect"),
-    # 3 Clean, Shape & Reduce
+    # 3 Clean, Shape & Reduce: repair -> remesh -> shape -> detail
     ("FO4_PT_mesh_panel", "FO4_PT_stage_3_clean"),
     ("FO4_PT_meshlab_panel", "FO4_PT_stage_3_clean"),
     ("FO4_PT_mesh_shaper_panel", "FO4_PT_stage_3_clean"),
     ("FO4_PT_skin_builder_panel", "FO4_PT_stage_3_clean"),
     ("FO4_PT_advanced_realism_panel", "FO4_PT_stage_3_clean"),
-    # 4 UV & Textures
+    # 4 UV & Textures: unwrap -> make textures -> load / convert to DDS
     ("FO4_PT_uv_kit_panel", "FO4_PT_stage_4_uv_textures"),
-    ("FO4_PT_texture_panel", "FO4_PT_stage_4_uv_textures"),
     ("FO4_PT_texture_generator_panel", "FO4_PT_stage_4_uv_textures"),
     ("FO4_PT_setup_ai_diffusers", "FO4_PT_stage_4_uv_textures"),
-    # 5 Materials & Effects
+    ("FO4_PT_texture_panel", "FO4_PT_stage_4_uv_textures"),
+    # 5 Materials & Effects: material -> glow -> game-look preview
     ("FO4_PT_material_browser_panel", "FO4_PT_stage_5_materials"),
     ("FO4_PT_glow_effects_panel", "FO4_PT_stage_5_materials"),
     ("FO4_PT_post_processing_panel", "FO4_PT_stage_5_materials"),
-    # 7 Wind, Rig & Animation
+    # 7 Wind, Rig & Animation: plant wind -> rig/weights by asset type -> animate -> HKX
     ("FO4_PT_vegetation_panel", "FO4_PT_stage_7_wind_anim"),
-    ("FO4_PT_animation_panel", "FO4_PT_stage_7_wind_anim"),
-    ("FO4_PT_npc_anim_panel", "FO4_PT_stage_7_wind_anim"),
-    ("FO4_PT_weapon_panel", "FO4_PT_stage_7_wind_anim"),
     ("FO4_PT_armor_clothing_panel", "FO4_PT_stage_7_wind_anim"),
     ("FO4_PT_rigged_armor_pipeline", "FO4_PT_stage_7_wind_anim"),
+    ("FO4_PT_weapon_panel", "FO4_PT_stage_7_wind_anim"),
+    ("FO4_PT_npc_anim_panel", "FO4_PT_stage_7_wind_anim"),
     ("FO4_PT_creature_pipeline", "FO4_PT_stage_7_wind_anim"),
+    ("FO4_PT_animation_panel", "FO4_PT_stage_7_wind_anim"),
     ("FO4_PT_setup_ai_hymotion", "FO4_PT_stage_7_wind_anim"),
     # 8 LOD
     ("FO4_PT_lod_collision_pipeline", "FO4_PT_stage_8_lod"),
-    # 9 Export & Package
+    # 9 Export & Package: export one -> export many -> presets -> package the mod
     ("FO4_PT_export_panel", "FO4_PT_stage_9_export"),
     ("FO4_PT_batch_tools_panel", "FO4_PT_stage_9_export"),
     ("FO4_PT_batch_processing_panel", "FO4_PT_stage_9_export"),
-    ("FO4_PT_mod_packaging_panel", "FO4_PT_stage_9_export"),
     ("FO4_PT_preset_library_panel", "FO4_PT_stage_9_export"),
-    # 10 Game Data
+    ("FO4_PT_mod_packaging_panel", "FO4_PT_stage_9_export"),
+    # 10 Game Data: plugin -> items -> world/cells -> navmesh -> settlements -> NPCs -> story -> scripts -> final check
     ("FO4_PT_esp_generator_panel", "FO4_PT_stage_10_game_data"),
-    ("FO4_PT_quest_panel", "FO4_PT_stage_10_game_data"),
-    ("FO4_PT_npc_panel", "FO4_PT_stage_10_game_data"),
-    ("FO4_PT_dialogue_panel", "FO4_PT_stage_10_game_data"),
-    ("FO4_PT_papyrus_panel", "FO4_PT_stage_10_game_data"),
-    ("FO4_PT_world_building_panel", "FO4_PT_stage_10_game_data"),
     ("FO4_PT_item_creation_panel", "FO4_PT_stage_10_game_data"),
+    ("FO4_PT_world_building_panel", "FO4_PT_stage_10_game_data"),
     ("FO4_PT_ck_cell_panel", "FO4_PT_stage_10_game_data"),
-    ("FO4_PT_workshop_panel", "FO4_PT_stage_10_game_data"),
-    ("FO4_PT_ss2_plot_builder_panel", "FO4_PT_stage_10_game_data"),
     ("FO4_PT_weather_panel", "FO4_PT_stage_10_game_data"),
     ("FO4_PT_navmesh_gen_panel", "FO4_PT_stage_10_game_data"),
+    ("FO4_PT_workshop_panel", "FO4_PT_stage_10_game_data"),
+    ("FO4_PT_ss2_plot_builder_panel", "FO4_PT_stage_10_game_data"),
+    ("FO4_PT_npc_panel", "FO4_PT_stage_10_game_data"),
+    ("FO4_PT_dialogue_panel", "FO4_PT_stage_10_game_data"),
+    ("FO4_PT_quest_panel", "FO4_PT_stage_10_game_data"),
+    ("FO4_PT_papyrus_panel", "FO4_PT_stage_10_game_data"),
     ("FO4_PT_compat_panel", "FO4_PT_stage_10_game_data"),
     # Setup, Tools & Help
     ("FO4_PT_setup_panel", "FO4_PT_stage_11_setup"),

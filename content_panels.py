@@ -769,7 +769,7 @@ class FO4_PT_SceneDiagnosticsPanel(_FO4SubPanel):
         btn_row.operator("fo4.run_scene_diagnostics",
                          text="Run Diagnostics", icon='VIEWZOOM')
         btn_row.operator("fo4.auto_fix_diagnostics",
-                         text="Auto-Fix", icon='TOOL_SETTINGS')
+                         text="Auto-Fix Scene Issues", icon='TOOL_SETTINGS')
         layout.operator("fo4.scan_fo4_readiness",
                         text="Scan FO4 Readiness", icon='CHECKBOX_HLT')
 
