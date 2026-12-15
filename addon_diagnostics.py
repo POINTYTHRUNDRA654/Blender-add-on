@@ -440,7 +440,18 @@ def collect_diagnostics():
 
         # UModel ──────────────────────────────────────────────────────────────
         _p = bpy.path.abspath(_prefs.umodel_path).strip()
+        # 2026-12-15 (Billy): no path set -> use the add-on's own UModel search (default folder, then existing
+        # copies such as D:\umodel_win32 on any local drive) before calling it "not configured".
+        _found = None
         if not _p:
+            try:
+                from . import umodel_helpers as _umh
+                _found = _umh.executable_path()
+            except Exception:
+                _found = None
+        if not _p and _found:
+            results.append(("OK",   "Tools", f"UModel: found at {_found} (no path set; found automatically)"))
+        elif not _p:
             results.append(("INFO", "Tools", "UModel: not configured (optional)"))
         elif (os.path.isfile(os.path.join(_p, "umodel.exe"))
               or os.path.isfile(os.path.join(_p, "umodel"))
