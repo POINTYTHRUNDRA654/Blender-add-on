@@ -4544,6 +4544,19 @@ class TestMergedPresetListsInSync(unittest.TestCase):
         self.assertEqual(items, keys, "Advanced BGSM mode list differs from fo4_advanced_materials._PRESETS")
 
 
+class TestCollisionTypeOrderKept(unittest.TestCase):
+    """2026-12-15 (Large Mushroom added): Blender stores fo4_collision_type in .blend files by position, so the
+    older types must keep their order and new types may only be added at the end."""
+
+    def test_old_types_keep_their_position(self):
+        src = open(os.path.join(ADDON_DIR, "mesh_helpers.py"), encoding="utf-8").read()
+        block = src[src.index("COLLISION_TYPES = ["):src.index("]", src.index("COLLISION_TYPES = ["))]
+        ids = re.findall(r"\(\s*'([A-Z_]+)'\s*,", block)
+        old = ['NONE', 'DEFAULT', 'ROCK', 'TREE', 'BUILDING', 'VEGETATION', 'GRASS', 'MUSHROOM', 'CREATURE']
+        self.assertEqual(ids[:len(old)], old, "an older collision type moved: saved .blend files would change type")
+        self.assertIn('MUSHROOM_LARGE', ids[len(old):])
+
+
 class TestNotInstalledPanelsOfferInstall(unittest.TestCase):
     """2026-12-15 (Billy's walk-through, Gradio panel): an AI panel that says "Not Installed" must draw its own
     installer button, not only a hint pointing at another panel (the hint was cut off and a dead end)."""
