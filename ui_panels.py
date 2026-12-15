@@ -976,12 +976,9 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             row = box.row()
             row.enabled = bool(has_mesh and (context.active_object and len(context.active_object.material_slots) > 1))
             row.operator("fo4.unify_material_slots", text="Unify Material Slots", icon='MATERIAL')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.validate_mesh", text="Validate Mesh", icon='CHECKMARK')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.validate_export", text="Validate Before Export", icon='CHECKMARK')
+            chk_note = box.column(align=True)
+            chk_note.scale_y = 0.75
+            chk_note.label(text="Mesh / Export validation: use 2. Inspect & Check above.", icon='INFO')
             box.separator()
 
             # ── Collision (handled in 6. Collision) ─────────────────────
@@ -1016,9 +1013,6 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
 
             # ── Advanced Mesh Tools ─────────────────────────────────────
             box.label(text="Advanced Mesh Tools", icon='MODIFIER')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.analyze_mesh_quality", text="Analyze Quality", icon='INFO')
             row = box.row()
             row.enabled = bool(has_mesh)
             row.operator("fo4.auto_repair_mesh", text="Auto-Repair", icon='TOOL_SETTINGS')
@@ -1061,12 +1055,9 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             row = box.row()
             row.enabled = bool(has_mesh and (context.active_object and len(context.active_object.material_slots) > 1))
             row.operator("fo4.unify_material_slots", text="Unify Material Slots", icon='MATERIAL')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.validate_mesh", text="Validate Mesh", icon='CHECKMARK')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.validate_export", text="Validate Before Export", icon='CHECKMARK')
+            chk_note2 = box.column(align=True)
+            chk_note2.scale_y = 0.75
+            chk_note2.label(text="Mesh / Export validation: use 2. Inspect & Check above.", icon='INFO')
 
             col_box = layout.box()
             col_box.label(text="Collision", icon='MESH_ICOSPHERE')
@@ -1089,9 +1080,6 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
 
             adv_box = layout.box()
             adv_box.label(text="Advanced Mesh Tools", icon='MODIFIER')
-            row = adv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.analyze_mesh_quality", text="Analyze Quality", icon='INFO')
             row = adv_box.row()
             row.enabled = bool(has_mesh)
             row.operator("fo4.auto_repair_mesh", text="Auto-Repair", icon='TOOL_SETTINGS')
@@ -2564,7 +2552,7 @@ class FO4_PT_ToolsLinks(_FO4SubPanel):
         box = layout.box()
         box.label(text="Install External Tools", icon='TOOL_SETTINGS')
         box.label(text="→ Use 'Install Tools' at the top of Setup & Status to install", icon='INFO')
-        box.operator("fo4.self_test", text="Run Environment Self-Test", icon='CHECKMARK')
+        box.label(text="→ Environment Self-Test: 2. Inspect & Check → Diagnostics & Health", icon='INFO')
 
         # Fallout 4 configuration button
         config_box = layout.box()
@@ -4633,37 +4621,18 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
                 text="Then restart Blender to apply changes.", icon='BLANK1')
 
         # ── Quick actions ─────────────────────────────────────────────────
-        # Always draw buttons directly - in Blender 5.x hasattr(bpy.types, ...)
-        # may return False even for registered operators (RECURRING BUG #1).
-        layout.operator("fo4.self_test", text="Environment Check", icon='CHECKMARK')
         # Restart button: uses a timer to defer bpy.ops.wm.quit_blender() so it
         # runs after the confirm popup is closed, avoiding the Blender 5.0.1
         # EXCEPTION_ACCESS_VIOLATION (BLI_addhead / wm_exit_schedule_delayed).
         layout.operator("fo4.reload_addon", text="Restart Blender", icon='QUIT')
 
-        # ── Add-on Diagnostics ────────────────────────────────────────────
+        # ── Add-on Diagnostics (consolidated in 2. Inspect & Check → Diagnostics & Health)
         diag_box = layout.box()
-        diag_box.label(text="Add-on Diagnostics", icon='INFO')
-        diag_box.label(
-            text="Run if buttons are missing or the add-on misbehaves.",
-            icon='BLANK1',
-        )
-        diag_row = diag_box.row(align=True)
-        # Always draw directly - bpy.types hasattr check is unreliable on Blender 5.x
-        diag_row.operator(
-            "fo4.run_addon_diagnostics",
-            text="Run Diagnostics",
-            icon='VIEWZOOM',
-        )
-        diag_row.operator(
-            "fo4.fix_addon_issues",
-            text="Auto-Fix Issues",
-            icon='TOOL_SETTINGS',
-        )
-        diag_box.label(
-            text="Results appear in Window \u25b8 Toggle System Console.",
-            icon='BLANK1',
-        )
+        diag_box.label(text="Add-on Diagnostics & Environment Check", icon='INFO')
+        diag_col = diag_box.column(align=True)
+        diag_col.scale_y = 0.78
+        diag_col.label(text="Use 2. Inspect & Check → Diagnostics & Health for", icon='INFO')
+        diag_col.label(text="Environment Self-Test, Run Diagnostics & Auto-Fix Issues.", icon='BLANK1')
 
 
 

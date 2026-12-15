@@ -2893,32 +2893,65 @@ class FO4_OT_UnifyMaterialSlots(Operator):
         return {'FINISHED'}
 
 
+def _run_validate_mesh(context, batch: bool = False):
+    """Shared backend for fo4.validate_mesh / fo4.batch_validate_meshes.
+    Returns ``(ok, reports, notifies)``.
+    """
+    if not mesh_helpers:
+        return False, [('ERROR', "mesh_helpers module unavailable")], []
+    if batch:
+        selected_objects = [obj for obj in context.selected_objects if obj.type == 'MESH']
+        if not selected_objects:
+            return False, [('ERROR', "No mesh objects selected")], []
+        all_valid = True
+        issues = []
+        for obj in selected_objects:
+            context.view_layer.objects.active = obj
+            success, message = mesh_helpers.MeshHelpers.validate_mesh(obj)
+            if not success:
+                all_valid = False
+                issues.append(f"{obj.name}: {message}")
+        reports = []
+        if all_valid:
+            reports.append(('INFO', f"All {len(selected_objects)} meshes are valid"))
+        else:
+            reports.append(('WARNING', f"Found issues in {len(issues)} meshes"))
+            for issue in issues[:5]:
+                reports.append(('WARNING', issue))
+        return True, reports, []
+
+    obj = context.active_object
+    if not obj or obj.type != 'MESH':
+        return False, [('ERROR', "No mesh object selected")], []
+    success, issues = mesh_helpers.MeshHelpers.validate_mesh(obj)
+    if success:
+        return True, [('INFO', "Mesh is valid for Fallout 4!")], [("Mesh validation passed!", 'INFO')]
+    reports = [('WARNING', "Mesh validation found issues:")]
+    notifies = []
+    for issue in issues:
+        reports.append(('WARNING', f"  - {issue}"))
+        notifies.append((issue, 'WARNING'))
+    return True, reports, notifies
+
+
 class FO4_OT_ValidateMesh(Operator):
-    """Validate mesh for Fallout 4 compatibility"""
+    """Validate active (or all selected) mesh(es) for Fallout 4 compatibility"""
     bl_idname = "fo4.validate_mesh"
     bl_label = "Validate Mesh"
-    
+
+    batch_selected: BoolProperty(
+        name="Batch (All Selected Meshes)",
+        description="Validate every selected mesh object",
+        default=False,
+    )
+
     def execute(self, context):
-        obj = context.active_object
-        
-        if not obj or obj.type != 'MESH':
-            self.report({'ERROR'}, "No mesh object selected")
-            return {'CANCELLED'}
-        
-        success, issues = mesh_helpers.MeshHelpers.validate_mesh(obj)
-        
-        if success:
-            self.report({'INFO'}, "Mesh is valid for Fallout 4!")
-            _notify(
-                "Mesh validation passed!", 'INFO'
-            )
-        else:
-            self.report({'WARNING'}, "Mesh validation found issues:")
-            for issue in issues:
-                self.report({'WARNING'}, f"  - {issue}")
-                _notify(issue, 'WARNING')
-        
-        return {'FINISHED'}
+        ok, reports, notifies = _run_validate_mesh(context, batch=self.batch_selected)
+        for level, msg in reports:
+            self.report({level}, msg)
+        for msg, level in notifies:
+            _notify(msg, level)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 # Texture Operators
 
@@ -3300,10 +3333,58 @@ class FO4_OT_CreateIdleAnimation(Operator):
 
 
 class FO4_OT_InspectMesh(Operator):
-    """Measure the active mesh without modifying it"""
+    """Measure the active mesh without modifying it (Stage 2 unified Inspect & Check front door)"""
     bl_idname = "fo4.inspect_mesh"
     bl_label = "Inspect Mesh"
     _inspection = None
+
+    check_mode: EnumProperty(
+        name="Check",
+        description="Unified Stage 2 Inspect & Check front door — run Mesh Inspector or any FO4 validator",
+        items=[
+            ('INSPECT', "Inspect Mesh (Geometry / UV / Textures / Scale)",
+             "Classify mesh (SOLID_3D / SOLID_WITH_CARDS / CARDS_ONLY), UVs, textures, scale, tris"),
+            ('MOSSY_CHECK', "Check Mesh Rules (N-gons / Scale / UV)",
+             "Run plain FO4 rule checks on selected mesh(es)"),
+            ('SCENE_DIAG', "Run Full Scene Diagnostics (0–100)",
+             "Score entire scene for FO4 export readiness"),
+            ('VALIDATE_MESH', "Validate Mesh (Active)",
+             "Check active mesh against Fallout 4 limits"),
+            ('BATCH_VALIDATE', "Validate All Selected Meshes",
+             "Check every selected mesh against Fallout 4 limits"),
+            ('VALIDATE_EXPORT', "Validate Before Export",
+             "Run pre-export NIF readiness checks"),
+            ('VALIDATE_TEXTURES', "Validate Textures",
+             "Check diffuse/normal/specular texture nodes and formats"),
+            ('VALIDATE_UV', "Validate UV for FO4 Export",
+             "Check UV bounds, flipped faces, and export issues"),
+            ('VALIDATE_PHYSICS', "Validate Physics / Collision",
+             "Check rigid-body / UCX collision settings"),
+            ('VALIDATE_ANIM', "Validate Animation",
+             "Check armature/action animation settings"),
+            ('VALIDATE_SKEL', "Validate Skeleton Weights",
+             "Verify vertex groups match FO4 skeleton bones"),
+            ('VALIDATE_NAVMESH', "Validate NavMesh",
+             "Check NavMesh triangle/vertex limits and flatness"),
+            ('ANALYZE_QUALITY', "Analyze Mesh Quality",
+             "Inspect topology, non-manifold edges, and loose geometry"),
+            ('CHECK_GAME', "Check Against Vanilla Game",
+             "Compare active mesh against Fallout 4 vanilla norms"),
+            ('SCAN_READINESS', "Scan FO4 Readiness (Scene / Collisions)",
+             "Check collision counts and scene FO4 readiness"),
+            ('SCAN_WIND', "Scan Wind Readiness",
+             "Check transforms, origin, and Wind vertex group readiness"),
+            ('ADVISOR', "Analyze Export Readiness (Advisor)",
+             "Run local Advisor readiness report"),
+            ('COMPAT', "Run Compatibility Check",
+             "Check CBBE, skeleton, bone limits, and slot conflicts"),
+            ('ADDON_DIAG', "Run Add-on Diagnostics",
+             "Verify add-on health and registered panels/operators"),
+            ('ENV_SELF_TEST', "Environment Self-Test",
+             "Verify Python packages, PyNifly, and external CLI tools"),
+        ],
+        default='INSPECT',
+    )
 
     @classmethod
     def poll(cls, context):
@@ -3311,6 +3392,45 @@ class FO4_OT_InspectMesh(Operator):
         return obj is not None and obj.type == 'MESH' and obj.mode == 'OBJECT'
 
     def execute(self, context):
+        mode = self.check_mode
+        if mode != 'INSPECT':
+            if mode == 'VALIDATE_MESH':
+                ok, reports, notifies = _run_validate_mesh(context, batch=False)
+                for level, msg in reports:
+                    self.report({level}, msg)
+                for msg, level in notifies:
+                    _notify(msg, level)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            if mode == 'BATCH_VALIDATE':
+                ok, reports, notifies = _run_validate_mesh(context, batch=True)
+                for level, msg in reports:
+                    self.report({level}, msg)
+                for msg, level in notifies:
+                    _notify(msg, level)
+                return {'FINISHED'} if ok else {'CANCELLED'}
+            _dispatch = {
+                'MOSSY_CHECK': lambda: bpy.ops.fo4.mossy_mesh_check(),
+                'SCENE_DIAG': lambda: bpy.ops.fo4.run_scene_diagnostics(),
+                'VALIDATE_EXPORT': lambda: bpy.ops.fo4.validate_export(),
+                'VALIDATE_TEXTURES': lambda: bpy.ops.fo4.validate_textures(),
+                'VALIDATE_UV': lambda: bpy.ops.fo4.validate_uv_for_export(),
+                'VALIDATE_PHYSICS': lambda: bpy.ops.fo4.validate_physics(),
+                'VALIDATE_ANIM': lambda: bpy.ops.fo4.validate_animation(),
+                'VALIDATE_SKEL': lambda: bpy.ops.fo4.validate_skeleton_weights(),
+                'VALIDATE_NAVMESH': lambda: bpy.ops.fo4.validate_navmesh(),
+                'ANALYZE_QUALITY': lambda: bpy.ops.fo4.analyze_mesh_quality(),
+                'CHECK_GAME': lambda: bpy.ops.fo4.check_against_game(),
+                'SCAN_READINESS': lambda: bpy.ops.fo4.scan_fo4_readiness(),
+                'SCAN_WIND': lambda: bpy.ops.fo4.scan_wind_readiness(),
+                'ADVISOR': lambda: bpy.ops.fo4.advisor_analyze(use_llm=False),
+                'COMPAT': lambda: bpy.ops.fo4.run_compatibility_check(),
+                'ADDON_DIAG': lambda: bpy.ops.fo4.run_addon_diagnostics(),
+                'ENV_SELF_TEST': lambda: bpy.ops.fo4.self_test(),
+            }
+            fn = _dispatch.get(mode)
+            if fn is not None:
+                return fn()
+
         from .mesh_inspector import inspect_mesh
 
         self._inspection = inspect_mesh(context.active_object)
@@ -3319,15 +3439,20 @@ class FO4_OT_InspectMesh(Operator):
         return {'FINISHED'}
 
     def invoke(self, context, event):
-        self.execute(context)
+        if self.check_mode == 'INSPECT':
+            self.execute(context)
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "check_mode")
+        if self.check_mode != 'INSPECT':
+            layout.label(text="Click OK to run the selected validator.", icon='INFO')
+            return
         r = self._inspection
         if r is None:
             return
         g = r.geometry
-        layout = self.layout
         layout.label(text=f"{g.body_type.value}  •  {g.confidence:.0%} evidence score", icon='MESH_DATA')
         try:
             from .case_ledger import is_flagged
@@ -9957,39 +10082,16 @@ class FO4_OT_BatchPrepareSelected(Operator):
 
 
 class FO4_OT_BatchValidateMeshes(Operator):
-    """Validate all selected meshes for Fallout 4"""
+    """Validate all selected meshes for Fallout 4 (alias to shared validator)"""
     bl_idname = "fo4.batch_validate_meshes"
     bl_label = "Batch Validate Meshes"
     bl_options = {'REGISTER'}
-    
+
     def execute(self, context):
-        if not mesh_helpers:
-            self.report({'ERROR'}, "mesh_helpers module unavailable")
-            return {'CANCELLED'}
-        selected_objects = [obj for obj in context.selected_objects if obj.type == 'MESH']
-
-        if not selected_objects:
-            self.report({'ERROR'}, "No mesh objects selected")
-            return {'CANCELLED'}
-
-        all_valid = True
-        issues = []
-        
-        for obj in selected_objects:
-            context.view_layer.objects.active = obj
-            success, message = mesh_helpers.MeshHelpers.validate_mesh(obj)
-            if not success:
-                all_valid = False
-                issues.append(f"{obj.name}: {message}")
-        
-        if all_valid:
-            self.report({'INFO'}, f"All {len(selected_objects)} meshes are valid")
-        else:
-            self.report({'WARNING'}, f"Found issues in {len(issues)} meshes")
-            for issue in issues[:5]:  # Show first 5 issues
-                self.report({'WARNING'}, issue)
-        
-        return {'FINISHED'}
+        ok, reports, _notifies = _run_validate_mesh(context, batch=True)
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_BatchExportMeshes(Operator):
