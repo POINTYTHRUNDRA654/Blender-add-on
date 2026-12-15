@@ -875,14 +875,10 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         """Draw the shared 'Full FO4 Pipeline' one-click section."""
         pipe_box = layout.box()
         pipe_box.label(text="Full FO4 Pipeline", icon='SHADERFX')
-        row = pipe_box.row()
-        row.enabled = bool(has_mesh)
-        row.scale_y = 1.5
-        row.operator(
-            "fo4.convert_to_fallout4",
-            text="Convert to Fallout 4 (Full Pipeline)",
-            icon='ARROW_LEFTRIGHT',
-        )
+        # Tools merge 2026-12-14: "Convert to Fallout 4 (Full Pipeline)" has one home: 1. Get a Mesh > Game Assets & Library.
+        _pn = pipe_box.column(align=True)
+        _pn.scale_y = 0.78
+        _pn.label(text="Convert to Fallout 4: use 1. Get a Mesh > Game Assets & Library.", icon='INFO')
         row = pipe_box.row()
         row.enabled = bool(has_mesh)
         row.operator(
@@ -914,29 +910,14 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         """Draw the shared Game Asset Paths section inside the Mesh panel."""
         _draw_game_path_box(layout, context)
 
-        # ── Scan + Import buttons ─────────────────────────────────────────
+        # ── Import / Library pointer (handled in 1. Get a Mesh) ───────────
         action_box = layout.box()
-        action_row = action_box.row(align=True)
-        action_row.operator(
-            "fo4.scan_asset_library",
-            text="Scan / Refresh",
-            icon='FILE_REFRESH',
-        )
-        action_row.operator(
-            "fo4.import_fo4_asset_file",
-            text="Import Asset",
-            icon='IMPORT',
-        )
+        imp_note = action_box.column(align=True)
+        imp_note.scale_y = 0.78
+        imp_note.label(text="Import & Asset Library: use 1. Get a Mesh above.", icon='INFO')
 
-        # ── Third-party mesh conversion ───────────────────────────────────
-        action_box.separator()
-        conv_row = action_box.row()
-        conv_row.enabled = bool(has_mesh)
-        conv_row.operator(
-            "fo4.prepare_third_party_mesh",
-            text="Prepare External Mesh for FO4",
-            icon='MODIFIER',
-        )
+        # ── Third-party mesh conversion: one home in 1. Get a Mesh (Tools merge 2026-12-14) ──
+        imp_note.label(text="Prepare External Mesh for FO4: also in 1. Get a Mesh.", icon='INFO')
 
     def draw(self, context):
         layout = self.layout
@@ -967,12 +948,9 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             row = box.row()
             row.enabled = bool(has_mesh and (context.active_object and len(context.active_object.material_slots) > 1))
             row.operator("fo4.unify_material_slots", text="Unify Material Slots", icon='MATERIAL')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.validate_mesh", text="Validate Mesh", icon='CHECKMARK')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.validate_export", text="Validate Before Export", icon='CHECKMARK')
+            chk_note = box.column(align=True)
+            chk_note.scale_y = 0.75
+            chk_note.label(text="Mesh / Export validation: use 2. Inspect & Check above.", icon='INFO')
             box.separator()
 
             # ── Collision (handled in 6. Collision) ─────────────────────
@@ -1007,9 +985,6 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
 
             # ── Advanced Mesh Tools ─────────────────────────────────────
             box.label(text="Advanced Mesh Tools", icon='MODIFIER')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.analyze_mesh_quality", text="Analyze Quality", icon='INFO')
             row = box.row()
             row.enabled = bool(has_mesh)
             row.operator("fo4.auto_repair_mesh", text="Auto-Repair", icon='TOOL_SETTINGS')
@@ -1052,12 +1027,9 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             row = box.row()
             row.enabled = bool(has_mesh and (context.active_object and len(context.active_object.material_slots) > 1))
             row.operator("fo4.unify_material_slots", text="Unify Material Slots", icon='MATERIAL')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.validate_mesh", text="Validate Mesh", icon='CHECKMARK')
-            row = box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.validate_export", text="Validate Before Export", icon='CHECKMARK')
+            chk_note2 = box.column(align=True)
+            chk_note2.scale_y = 0.75
+            chk_note2.label(text="Mesh / Export validation: use 2. Inspect & Check above.", icon='INFO')
 
             col_box = layout.box()
             col_box.label(text="Collision", icon='MESH_ICOSPHERE')
@@ -1080,9 +1052,6 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
 
             adv_box = layout.box()
             adv_box.label(text="Advanced Mesh Tools", icon='MODIFIER')
-            row = adv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.analyze_mesh_quality", text="Analyze Quality", icon='INFO')
             row = adv_box.row()
             row.enabled = bool(has_mesh)
             row.operator("fo4.auto_repair_mesh", text="Auto-Repair", icon='TOOL_SETTINGS')
@@ -1408,31 +1377,18 @@ class FO4_PT_ImageToMeshPanel(_FO4SubPanel):
         hint.label(text="MC Resolution ↓ = fewer polys  |  ↑ = more detail (slower)", icon='DOT')
         hint.label(text="Auto-Decimate runs Smart Decimate after every generation", icon='DOT')
 
-        # One-click decimate button - always visible so users can fix any mesh
-        dec_row = q_box.row(align=True)
-        dec_row.enabled = bool(obj and obj.type == 'MESH')
-        dec_row.scale_y = 1.3
-        dec_row.operator("fo4.decimate_to_fo4", text="Decimate to FO4 Target", icon='MOD_DECIM')
+        # Decimation now lives in Stage 3 (Clean, Shape & Reduce)
+        dec_note = q_box.column(align=True)
+        dec_note.scale_y = 0.78
+        dec_note.label(text="Reduce poly count: 3. Clean, Shape & Reduce → Reduce / Decimate.", icon='INFO')
 
-        # ── Hunyuan3D-2 (primary AI image-to-3D) ─────────────────────────────
+        # ── Hunyuan3D-2 (front door lives in 1. Get a Mesh above) ────────
         layout.separator()
         hun_box = layout.box()
         hun_box.label(text="Hunyuan3D-2  —  Image to 3D (AI)", icon='MESH_ICOSPHERE')
-        if hunyuan3d_helpers and hasattr(hunyuan3d_helpers, "get_cached_availability"):
-            hun_ok, hun_msg = hunyuan3d_helpers.get_cached_availability()
-        elif hunyuan3d_helpers and hasattr(hunyuan3d_helpers, "check_hunyuan3d_availability"):
-            hun_ok, hun_msg = hunyuan3d_helpers.check_hunyuan3d_availability()
-        else:
-            hun_ok, hun_msg = False, "hunyuan3d_helpers not loaded"
-        if hun_ok:
-            hun_box.label(text="Ready ✓", icon='CHECKMARK')
-        else:
-            hun_box.label(text="Not available — install from Setup & Status", icon='ERROR')
-        row = hun_box.row()
-        row.enabled = bool(hun_ok)
-        row.scale_y = 1.5
-        row.operator("fo4.generate_mesh_from_image_ai",
-                     text="Generate from Image", icon='MESH_ICOSPHERE')
+        hun_col = hun_box.column(align=True)
+        hun_col.scale_y = 0.78
+        hun_col.label(text="Use 1. Get a Mesh → Generate 3D Mesh (AI / Image) above.", icon='INFO')
 
         layout.separator()
         box = layout.box()
@@ -1561,6 +1517,8 @@ class FO4_PT_SetupAIHunyuan3D(_FO4SubPanel):
         # Check cached Hunyuan3D status (avoid heavy imports in draw)
         if hunyuan3d_helpers and hasattr(hunyuan3d_helpers, "get_cached_availability"):
             hun_status, hun_msg = hunyuan3d_helpers.get_cached_availability()
+        elif hunyuan3d_helpers and hasattr(hunyuan3d_helpers, "check_hunyuan3d_availability"):
+            hun_status, hun_msg = hunyuan3d_helpers.check_hunyuan3d_availability()
         else:
             hun_status, hun_msg = None, "Hunyuan3D-2 status unavailable"
 
@@ -2022,82 +1980,25 @@ class FO4_PT_AnimationPanel(_FO4SubPanel):
         row2 = thick_box.row()
         row2.operator("fo4.thicken_selected_planes", text="Batch — All Selected", icon='MOD_ARRAY')
 
-        # ── Wind / Animation Setup ────────────────────────────────────────────
+        # ── Wind & Animation Setup (unified in 7. Wind, Rig & Animation) ──────
         wind_box = layout.box()
         wind_box.label(text="Wind & Animation Setup", icon='FORCE_WIND')
-
-        # Show detected object type when a mesh is active
-        active = context.active_object
-        _export_helpers = _safe_import("export_helpers")
-        if active and active.type == 'MESH' and _export_helpers:
-            try:
-                obj_class = _export_helpers.ExportHelpers.detect_fo4_object_class(active)
-            except Exception:
-                obj_class = active.get("fo4_object_type", "UNKNOWN")
-            type_row = wind_box.row()
-            type_row.label(text=f"Detected type: {obj_class}", icon='OBJECT_DATA')
-
-        hint_col = wind_box.column(align=True)
-        hint_col.scale_y = 0.75
-        hint_col.label(text="Vegetation: vertex group wind — no armature needed.", icon='DOT')
-        hint_col.label(text="Creature/Character: bone armature animation.", icon='DOT')
-
-        # Smart auto-detect button (large)
-        auto_row = wind_box.row()
-        auto_row.enabled = bool(has_mesh)
-        auto_row.scale_y = 1.4
-        auto_row.operator("fo4.smart_wind_setup",
-                          text="Smart Wind Setup (Auto-Detect)", icon='FORCE_WIND')
-
+        sub_w = wind_box.column(align=True)
+        sub_w.scale_y = 0.78
+        sub_w.label(text="Use 7. Wind, Rig & Animation → Prepare Wind —", icon='INFO')
+        sub_w.label(text="handles Inspector wind (SOLID_3D / Cards), vertex colors,", icon='BLANK1')
+        sub_w.label(text="static no-wind, bone preview, readiness scan & batch.", icon='BLANK1')
+        wrow = wind_box.row(align=True)
+        wrow.enabled = bool(has_mesh)
+        wrow.scale_y = 1.25
+        wrow.operator("fo4.smart_prepare_wind_mesh",
+                      text="Prepare Wind (Inspector Auto / All Modes)", icon='FORCE_WIND')
+        util_row = wind_box.row(align=True)
+        util_row.enabled = bool(has_mesh)
+        util_row.operator("fo4.inspect_mesh", text="Inspect Mesh", icon='VIEWZOOM')
+        util_row.operator("fo4.detect_object_type", text="Tag Object Type", icon='OBJECT_DATA')
         wind_box.separator(factor=0.3)
-
-        # Type-specific buttons
-        type_col = wind_box.column(align=True)
-        type_col.enabled = bool(has_mesh)
-        type_col.label(text="Vegetation (no armature):", icon='PARTICLE_POINT')
-        type_col.operator("fo4.inspect_mesh", icon='VIEWZOOM')
-        veg_row = type_col.row(align=True)
-        veg_row.operator("fo4.vegetation_wind_setup",
-                         text="Vegetation Wind (Vertex Groups)", icon='FORCE_WIND')
-        veg_row.operator("fo4.generate_wind_weights",
-                         text="", icon='WPAINT_HLT')
-        uw_row = type_col.row(align=True)
-        op = uw_row.operator("fo4.vegetation_wind_setup",
-                             text="Underwater: Kelp / Seaweed", icon='MOD_OCEAN')
-        op.preset = 'KELP'
-        op = uw_row.operator("fo4.vegetation_wind_setup",
-                             text="Soft Coral", icon='MOD_OCEAN')
-        op.preset = 'CORAL_SOFT'
-        type_col.operator("fo4.fix_wind_vertex_colors",
-                          text="Fix Wind Vertex Colors (stops breathing)", icon='VPAINT_HLT')
-        type_col.operator("fo4.set_static_no_wind",
-                          text="Vertex Colors, No Wind (Static)", icon='LOCKED')
-
-        type_col.separator(factor=0.4)
-        type_col.label(text="Creatures / Characters (armature):", icon='ARMATURE_DATA')
-        arm_row = type_col.row(align=True)
-        arm_row.operator("fo4.apply_wind_animation",
-                         text="Wind Bone Animation", icon='ANIM')
-        arm_row.operator("fo4.auto_weight_paint",
-                         text="Auto Weight Paint", icon='WPAINT_HLT')
-
-        type_col.separator(factor=0.4)
-        type_col.operator("fo4.detect_object_type",
-                          text="Tag Object Type", icon='OBJECT_DATA')
-
-        wind_box.separator()
-        wind_box.label(text="Batch Operations", icon='SEQ_SEQUENCER')
         wind_box.operator("fo4.batch_import_nifs", text="Batch Import NIFs...", icon='IMPORT')
-        if ENABLE_BATCH_WIND_TOOLS:
-            row = wind_box.row()
-            row.operator("fo4.batch_generate_wind_weights", text="Batch Wind Weights")
-            row.operator("fo4.batch_apply_wind_animation", text="Batch Wind Anim")
-            wind_box.operator("fo4.batch_auto_weight_paint", text="Batch Auto-Weight")
-            row2 = wind_box.row()
-            row2.operator("fo4.batch_fix_wind_vertex_colors", text="Batch Vertex Colors (Wind)")
-            row2.operator("fo4.batch_set_static_no_wind", text="Batch Vertex Colors (Static)")
-            wind_box.operator("fo4.scan_wind_readiness", text="Scan Wind Readiness", icon='CHECKMARK')
-            wind_box.operator("fo4.toggle_wind_preview", text="Toggle Wind Preview", icon='PLAY')
 
         # Motion Generation section
         layout.separator()
@@ -2623,7 +2524,7 @@ class FO4_PT_ToolsLinks(_FO4SubPanel):
         box = layout.box()
         box.label(text="Install External Tools", icon='TOOL_SETTINGS')
         box.label(text="→ Use 'Install Tools' at the top of Setup & Status to install", icon='INFO')
-        box.operator("fo4.self_test", text="Run Environment Self-Test", icon='CHECKMARK')
+        box.label(text="→ Environment Self-Test: 2. Inspect & Check → Diagnostics & Health", icon='INFO')
 
         # Fallout 4 configuration button
         config_box = layout.box()
@@ -2914,13 +2815,11 @@ class FO4_PT_ExportPanel(_FO4SubPanel):
         obj = context.active_object
         has_mesh = bool(obj and obj.type == 'MESH')
 
-        # ── PyNifly quick-access import/export ───────────────────────────────
+        # ── NIF Import pointer (handled in 1. Get a Mesh) ────────────────────
         imp_box = layout.box()
-        imp_row = imp_box.row(align=True)
-        imp_row.label(text="NIF Import/Export (PyNifly):", icon='FILE')
-        imp_row2 = imp_box.row(align=True)
-        imp_op = imp_row2.operator("wm.call_menu", text="Import NIF…", icon='IMPORT')
-        imp_op.name = "TOPBAR_MT_file_import"
+        imp_col = imp_box.column(align=True)
+        imp_col.scale_y = 0.78
+        imp_col.label(text="Import NIF / FBX / OBJ / GLB: use 1. Get a Mesh above.", icon='INFO')
 
         # ── Fallout 4 game version ────────────────────────────────────────────
         ver_box = layout.box()
@@ -3157,18 +3056,11 @@ class FO4_PT_ExportPanel(_FO4SubPanel):
         act_box = layout.box()
         act_box.label(text="Export", icon='EXPORT')
 
-        # One-click prep button: auto-detects wind profile, fixes diagnostics,
-        # sets vegetation flags, and confirms the mesh is CK-ready.
-        prep_row = act_box.row(align=True)
-        prep_row.enabled = bool(has_mesh)
-        prep_row.scale_y = 1.2
-        prep_row.operator(
-            "fo4.smart_prepare_wind_mesh",
-            text="Smart Wind + Export Prep",
-            icon='FORCE_WIND',
-        )
-
-        act_box.separator(factor=0.4)
+        # Wind prep now lives in Stage 7 (7. Wind, Rig & Animation)
+        prep_note = act_box.column(align=True)
+        prep_note.scale_y = 0.78
+        prep_note.label(text="Wind setup & export prep: 7. Wind, Rig & Animation → Prepare Wind.", icon='INFO')
+        act_box.separator(factor=0.3)
 
         row = act_box.row(align=True)
         row.enabled = bool(has_mesh)
@@ -3327,13 +3219,25 @@ class FO4_PT_AutomationQuickPanel(_FO4SubPanel):
         layout = self.layout
         obj = context.active_object
 
-        # Quick prepare
+        # Tools merge 2026-12-14: this panel kept copies of stage buttons. Each now has one home; only the
+        # Quick Presets (unique to this panel) stay here.
+        moved = layout.box()
+        moved.label(text="Moved to their stages", icon='INFO')
+        mc = moved.column(align=True)
+        mc.scale_y = 0.78
+        mc.label(text="Quick Prepare for Export, Auto-Fix: 3. Clean, Shape & Reduce > Mesh Helpers")
+        mc.label(text="Generate Collision (all modes): 6. Collision")
+        mc.label(text="Smart Material / Auto-Load Textures: 5. Materials & Effects")
+        mc.label(text="Save / Load Workflow: 9. Export & Package > Batch Export & Presets")
+        mc.label(text="NavMesh: 10. Game Data")
+
+        # Multi-Piece collision: one-click shortcut kept (its only drawn button; the same method is also
+        # Generate Collision > Multi-Piece in 6. Collision). Guarded by TestMultiConvexCollision.
         box = layout.box()
-        box.label(text="One-Click Preparation", icon='TOOL_SETTINGS')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.scale_y = 1.5
-        row.operator("fo4.quick_prepare_export", text="Quick Prepare for Export", icon='CHECKMARK')
+        box.label(text="Multi-Piece Collision (Furniture / Foliage)", icon='MESH_ICOSPHERE')
+        mc_row = box.row(align=True)
+        mc_row.enabled = bool(obj and obj.type == 'MESH')
+        mc_row.operator("fo4.generate_multi_convex_collision", text="Multi-Piece", icon='MESH_ICOSPHERE')
 
         # Quick presets
         preset_box = layout.box()
@@ -3350,62 +3254,6 @@ class FO4_PT_AutomationQuickPanel(_FO4SubPanel):
         op = prow2.operator("fo4.quick_preset", text="Full Auto-Pipeline", icon='PLAY')
         op.preset = 'FULL'
 
-        # Workflow presets (save/load panel settings)
-        if hasattr(context.scene, 'fo4_workflow_preset_name'):
-            wf_box = layout.box()
-            wf_box.label(text="Save/Load Workflow", icon='FILE_TICK')
-            wf_box.prop(context.scene, "fo4_workflow_preset_name", text="Name")
-            wf_row = wf_box.row(align=True)
-            save_op = _op_props(wf_row, "fo4.save_workflow_settings", text="Save Workflow", icon='FILE_TICK')
-            save_op.preset_name = context.scene.fo4_workflow_preset_name
-            wf_row.operator_menu_enum("fo4.load_workflow_settings", "preset_name",
-                                       text="Load Workflow", icon='FILE_FOLDER')
-
-        # Auto-fix
-        box = layout.box()
-        box.label(text="Auto-Fix Issues", icon='MODIFIER')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.auto_fix_issues", text="Auto-Fix Common Issues", icon='TOOL_SETTINGS')
-
-        # Collision mesh (handled in 6. Collision)
-        box = layout.box()
-        box.label(text="Collision Mesh", icon='MESH_ICOSPHERE')
-        sub_c = box.column(align=True)
-        sub_c.scale_y = 0.75
-        sub_c.label(text="Use 6. Collision → Generate Collision for all collision modes.", icon='INFO')
-        mc_row = box.row(align=True)
-        mc_row.enabled = bool(obj and obj.type == 'MESH')
-        mc_row.operator("fo4.generate_collision_mesh", text="Generate Collision", icon='MOD_PHYSICS')
-        mc_row.operator("fo4.generate_multi_convex_collision", text="Multi-Piece", icon='MESH_ICOSPHERE')
-
-        # Navmesh validation
-        nav_box = layout.box()
-        nav_box.label(text="NavMesh Validation", icon='GRID')
-        nav_col = nav_box.column(align=True)
-        nav_col.scale_y = 0.8
-        nav_col.label(text="Check navmesh for CK import compatibility", icon='INFO')
-        nav_row = nav_box.row(align=True)
-        nav_row.enabled = bool(obj and obj.type == 'MESH')
-        nav_row.operator("fo4.validate_navmesh", text="Validate NavMesh", icon='CHECKMARK')
-        fix_row = nav_box.row(align=True)
-        fix_row.enabled = bool(obj and obj.type == 'MESH')
-        fix_row.operator("fo4.decimate_navmesh", text="Fix: Reduce to FO4 Triangle Limit", icon='MOD_DECIM')
-
-        # Smart material
-        box = layout.box()
-        box.label(text="Smart Material", icon='MATERIAL')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.smart_material_setup", text="Auto-Load Textures", icon='FILE_FOLDER')
-
-        # What it does
-        info_box = layout.box()
-        info_box.label(text="Quick Prepare includes:", icon='INFO')
-        info_box.label(text="1. Mesh optimization")
-        info_box.label(text="2. Material setup")
-        info_box.label(text="3. Validation checks")
-        info_box.label(text="4. Texture validation")
 
 
 
@@ -4642,7 +4490,7 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
             kb_box.prop(scene, "fo4_kb_enabled", text="Use bundled / user KB")
             kb_box.prop(scene, "fo4_kb_path",    text="Custom KB folder (txt/md)")
 
-        # ── Mossy Link (FREE Local AI + Desktop Integration) ─────────────────
+        # ── Mossy Link: one home = the Mossy tab (Tools merge 2026-12-14); settings kept here, buttons moved ──
         ml_box = layout.box()
         ml_box.label(text="Mossy Link – Desktop App Connection", icon="LINKED")
 
@@ -4655,9 +4503,7 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
         if prefs is not None:
             tcp_sub.prop(prefs, "port",      text="Listen Port")
             tcp_sub.prop(prefs, "token",     text="Auth Token")
-            tok_row = tcp_sub.row(align=True)
-            tok_row.operator("fo4.generate_mossy_token", text="Generate New Token", icon='FILE_REFRESH')
-            tok_row.operator("fo4.copy_mossy_token", text="Copy Token", icon='COPYDOWN')
+            tcp_sub.label(text="Generate / copy the token in the Mossy tab.", icon='INFO')
             tcp_sub.prop(prefs, "autostart", text="Auto-start on load")
         else:
             if hasattr(scene, 'fo4_mossy_port'):
@@ -4684,8 +4530,7 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
             else:
                 http_sub.label(text="Mossy HTTP settings unavailable", icon='INFO')
 
-        ml_box.operator("wm.mossy_check_http",
-                        text="Check Mossy HTTP", icon="QUESTION")
+        ml_box.label(text="Check the connection in the Mossy tab (Mossy is optional).", icon="INFO")
 
         # ── Add-on Update ─────────────────────────────────────────────────────
         if addon_updater:
@@ -4701,37 +4546,18 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
                 text="Then restart Blender to apply changes.", icon='BLANK1')
 
         # ── Quick actions ─────────────────────────────────────────────────
-        # Always draw buttons directly - in Blender 5.x hasattr(bpy.types, ...)
-        # may return False even for registered operators (RECURRING BUG #1).
-        layout.operator("fo4.self_test", text="Environment Check", icon='CHECKMARK')
         # Restart button: uses a timer to defer bpy.ops.wm.quit_blender() so it
         # runs after the confirm popup is closed, avoiding the Blender 5.0.1
         # EXCEPTION_ACCESS_VIOLATION (BLI_addhead / wm_exit_schedule_delayed).
         layout.operator("fo4.reload_addon", text="Restart Blender", icon='QUIT')
 
-        # ── Add-on Diagnostics ────────────────────────────────────────────
+        # ── Add-on Diagnostics (consolidated in 2. Inspect & Check → Diagnostics & Health)
         diag_box = layout.box()
-        diag_box.label(text="Add-on Diagnostics", icon='INFO')
-        diag_box.label(
-            text="Run if buttons are missing or the add-on misbehaves.",
-            icon='BLANK1',
-        )
-        diag_row = diag_box.row(align=True)
-        # Always draw directly - bpy.types hasattr check is unreliable on Blender 5.x
-        diag_row.operator(
-            "fo4.run_addon_diagnostics",
-            text="Run Diagnostics",
-            icon='VIEWZOOM',
-        )
-        diag_row.operator(
-            "fo4.fix_addon_issues",
-            text="Auto-Fix Issues",
-            icon='TOOL_SETTINGS',
-        )
-        diag_box.label(
-            text="Results appear in Window \u25b8 Toggle System Console.",
-            icon='BLANK1',
-        )
+        diag_box.label(text="Add-on Diagnostics & Environment Check", icon='INFO')
+        diag_col = diag_box.column(align=True)
+        diag_col.scale_y = 0.78
+        diag_col.label(text="Use 2. Inspect & Check → Diagnostics & Health for", icon='INFO')
+        diag_col.label(text="Environment Self-Test, Run Diagnostics & Auto-Fix Issues.", icon='BLANK1')
 
 
 
@@ -5472,8 +5298,9 @@ class FO4_PT_NavMeshPanel(_FO4SubPanel):
         gen.operator("fo4.generate_navmesh", text="Generate NavMesh from Selected", icon='PLAY')
         box.separator(factor=0.3)
         val = box.row(align=True); val.enabled = obj is not None and obj.type == 'MESH'
-        val.operator("fo4.validate_navmesh2", text="Validate",  icon='CHECKMARK')
-        val.operator("fo4.decimate_navmesh",  text="Decimate",  icon='MOD_DECIM')
+        val.operator("fo4.validate_navmesh",  text="CK Validate", icon='CHECKMARK')
+        val.operator("fo4.validate_navmesh2", text="Limits",      icon='INFO')
+        val.operator("fo4.decimate_navmesh",  text="Decimate",    icon='MOD_DECIM')
         cover = box.box(); cover.label(text="Cover Markers", icon='ANCHOR_CENTER')
         row = cover.row(align=True)
         for ctype, label in [("LEFT","Left Cover"),("RIGHT","Right Cover"),

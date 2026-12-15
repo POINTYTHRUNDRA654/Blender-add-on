@@ -296,6 +296,40 @@ class FO4_OT_GenerateMeshFromImageAI(Operator):
     bl_label = "Generate from Image (AI)"
     bl_options = {'REGISTER', 'UNDO'}
     
+    generator: EnumProperty(
+        name="Generator",
+        description="Unified Stage 1 AI / Image-to-3D front door — choose which engine to run",
+        items=[
+            ('HUNYUAN3D_IMAGE', "Hunyuan3D-2 (Image → 3D)",
+             "Generate a full 3D mesh from an image using Hunyuan3D-2"),
+            ('HUNYUAN3D_TEXT', "Hunyuan3D-2 (Text → 3D)",
+             "Generate a full 3D mesh from a text prompt using Hunyuan3D-2"),
+            ('MOSSY_TRIPOSR', "Image → FO4 Mesh (Mossy / TripoSR)",
+             "Convert an image into a triangulated, FO4-capped mesh via Mossy or local TripoSR"),
+            ('LEAF_PLANE', "Image → FO4 Plane / Leaf Card",
+             "Create a flat or cross-card alpha-cutout foliage plane from an image"),
+            ('HEIGHTMAP', "Image → Height Map Mesh",
+             "Create a displaced mesh from a grayscale height image"),
+            ('ZOEDEPTH', "Depth Estimation (ZoeDepth)",
+             "Estimate depth from an RGB image and build a mesh"),
+            ('TRIPOSR_LIGHT', "TripoSR Light (Image → 3D)",
+             "Fast local TripoSR Light image-to-3D generation"),
+            ('SHAP_E_TEXT', "Shap-E (Text → 3D)",
+             "Generate 3D mesh from scene Shap-E text prompt"),
+            ('SHAP_E_IMAGE', "Shap-E (Image → 3D)",
+             "Generate 3D mesh from scene Shap-E image path"),
+            ('POINT_E_TEXT', "Point-E (Text → Point Cloud)",
+             "Generate point cloud / mesh from scene Point-E text prompt"),
+            ('POINT_E_IMAGE', "Point-E (Image → Point Cloud)",
+             "Generate point cloud / mesh from scene Point-E image path"),
+        ],
+        default='HUNYUAN3D_IMAGE',
+    )
+    prompt: StringProperty(
+        name="Text Prompt",
+        description="Text description (used by Text → 3D generators)",
+        default="",
+    )
     filepath: StringProperty(subtype='FILE_PATH')
 
     filter_glob: StringProperty(
@@ -312,6 +346,28 @@ class FO4_OT_GenerateMeshFromImageAI(Operator):
     )
     
     def execute(self, context):
+        gen = self.generator
+        if gen == 'HUNYUAN3D_TEXT':
+            return bpy.ops.fo4.generate_mesh_from_text(prompt=self.prompt, resolution=self.resolution)
+        if gen == 'MOSSY_TRIPOSR':
+            return bpy.ops.fo4.image_to_mesh_fo4(filepath=self.filepath)
+        if gen == 'LEAF_PLANE':
+            return bpy.ops.fo4.image_to_plane_fo4(filepath=self.filepath)
+        if gen == 'HEIGHTMAP':
+            return bpy.ops.fo4.image_to_mesh(filepath=self.filepath)
+        if gen == 'ZOEDEPTH':
+            return bpy.ops.fo4.estimate_depth(filepath=self.filepath)
+        if gen == 'TRIPOSR_LIGHT':
+            return bpy.ops.fo4.generate_triposr_light(image_path=self.filepath)
+        if gen == 'SHAP_E_TEXT':
+            return bpy.ops.fo4.generate_shap_e_text()
+        if gen == 'SHAP_E_IMAGE':
+            return bpy.ops.fo4.generate_shap_e_image()
+        if gen == 'POINT_E_TEXT':
+            return bpy.ops.fo4.generate_point_e_text()
+        if gen == 'POINT_E_IMAGE':
+            return bpy.ops.fo4.generate_point_e_image()
+
         # Check if Hunyuan3D is available
         if not hunyuan3d_helpers.Hunyuan3DHelpers.is_available():
             self.report({'ERROR'}, "Hunyuan3D-2 not available")
@@ -4272,6 +4328,70 @@ class FO4_OT_AddDismemberPartition(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def transfer_skin_weights_shared(
+    context,
+    clean_threshold: float = 0.001,
+    limit_total: int = 4,
+    vert_mapping: str = 'POLYINTERP_NEAREST',
+    clean_and_limit: bool = True,
+):
+    """Shared backend for FO4 skin-weight transfer (used by transfer_armor_weights
+    and transfer_armor_weights_basic). Returns ``(ok, reports)``.
+    """
+    armor = context.active_object
+    if armor is None or armor.type != 'MESH':
+        return False, [('ERROR', "Active object must be your armor mesh")]
+
+    sel = [o for o in context.selected_objects if o != armor and o.type == 'MESH']
+    if not sel:
+        return False, [('ERROR', "Shift-select the FO4 body mesh first, then make your armor active")]
+    body = sel[0]
+
+    for vg in body.vertex_groups:
+        if vg.name not in armor.vertex_groups:
+            armor.vertex_groups.new(name=vg.name)
+
+    mod_name = "FO4_WeightTransfer"
+    if mod_name in armor.modifiers:
+        armor.modifiers.remove(armor.modifiers[mod_name])
+
+    dt = armor.modifiers.new(name=mod_name, type='DATA_TRANSFER')
+    dt.object = body
+    dt.use_vert_data = True
+    dt.data_types_verts = {'VGROUP_WEIGHTS'}
+    dt.vert_mapping = vert_mapping
+    dt.layers_vgroup_select_src = 'ALL'
+    dt.layers_vgroup_select_dst = 'NAME'
+
+    reports = []
+    if clean_and_limit:
+        bpy.ops.object.modifier_apply(modifier=mod_name)
+        if armor.vertex_groups:
+            bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
+            bpy.ops.object.vertex_group_clean(group_select_mode='ALL',
+                                              limit=clean_threshold,
+                                              keep_single=False)
+            bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL',
+                                                    limit=limit_total)
+            bpy.ops.object.mode_set(mode='OBJECT')
+        else:
+            reports.append(('WARNING', f"{body.name} has no vertex groups to transfer -- nothing to clean"))
+        reports.append(('INFO', f"Weights transferred from {body.name} → {armor.name} (clean={clean_threshold}, limit={limit_total})"))
+        print(f"[FO4] Weight transfer complete: {body.name} → {armor.name}")
+        return True, reports
+
+    try:
+        bpy.ops.object.modifier_apply(modifier=mod_name)
+    except Exception as exc:
+        reports.append(('WARNING', f"Could not apply modifier: {exc}. Apply manually."))
+        return True, reports
+
+    reports.append(('INFO',
+                    f"Weights transferred from '{body.name}' to '{armor.name}'. "
+                    "Check weight paint and clean up small groups."))
+    return True, reports
+
+
 class FO4_OT_TransferArmorWeights(bpy.types.Operator):
     """Transfer FO4 body skin weights to the active armor mesh.
     Select the FO4 body mesh first, then Shift-select your armor (active).
@@ -4290,62 +4410,34 @@ class FO4_OT_TransferArmorWeights(bpy.types.Operator):
         description="Maximum bone influences per vertex (FO4 prefers 4)",
         default=4, min=1, max=8,
     )
+    vert_mapping: bpy.props.EnumProperty(
+        name="Mapping",
+        description="How source vertex weights map onto the destination mesh",
+        items=[
+            ('POLYINTERP_NEAREST', "Nearest Face Interpolated (Recommended)",
+             "Smooth interpolated transfer across faces"),
+            ('NEAREST', "Nearest Vertex (Basic)",
+             "Direct nearest-vertex transfer without interpolation"),
+        ],
+        default='POLYINTERP_NEAREST',
+    )
+    clean_and_limit: bpy.props.BoolProperty(
+        name="Clean & Limit Influences",
+        description="Clean tiny weights and cap bone influences per vertex after transfer",
+        default=True,
+    )
 
     def execute(self, context):
-        import math
-
-        armor = context.active_object
-        sel = [o for o in context.selected_objects if o != armor and o.type == 'MESH']
-        if not sel:
-            self.report({'ERROR'}, "Shift-select the FO4 body mesh first, then make your armor active")
-            return {'CANCELLED'}
-        body = sel[0]
-
-        if armor is None or armor.type != 'MESH':
-            self.report({'ERROR'}, "Active object must be your armor mesh")
-            return {'CANCELLED'}
-
-        # Data Transfer's 'NAME' dst-matching mode only maps onto vertex
-        # groups that ALREADY exist on the destination by that exact name --
-        # it never creates new ones. A freshly authored/imported armor mesh
-        # (the normal case right after binding to the skeleton in Step 4)
-        # has zero vertex groups, so without this the whole transfer was a
-        # silent no-op: every vertex ended up with zero total weight despite
-        # the operator reporting success. Pre-create empty groups matching
-        # the body's so Data Transfer has real targets to populate.
-        for vg in body.vertex_groups:
-            if vg.name not in armor.vertex_groups:
-                armor.vertex_groups.new(name=vg.name)
-
-        # Add Data Transfer modifier
-        dt = armor.modifiers.new(name="FO4_WeightTransfer", type='DATA_TRANSFER')
-        dt.object = body
-        dt.use_vert_data = True
-        dt.data_types_verts = {'VGROUP_WEIGHTS'}
-        dt.vert_mapping = 'POLYINTERP_NEAREST'
-        dt.layers_vgroup_select_src = 'ALL'
-        dt.layers_vgroup_select_dst = 'NAME'
-
-        # Apply modifier
-        bpy.ops.object.modifier_apply(modifier="FO4_WeightTransfer")
-
-        # Clean weights -- guard against the (now rare, but still possible if
-        # body had no vertex groups either) case of ending up with none,
-        # which previously crashed with an uncaught RuntimeError here.
-        if armor.vertex_groups:
-            bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
-            bpy.ops.object.vertex_group_clean(group_select_mode='ALL',
-                                              limit=self.clean_threshold,
-                                              keep_single=False)
-            bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL',
-                                                    limit=self.limit_total)
-            bpy.ops.object.mode_set(mode='OBJECT')
-        else:
-            self.report({'WARNING'}, f"{body.name} has no vertex groups to transfer -- nothing to clean")
-
-        self.report({'INFO'}, f"Weights transferred from {body.name} → {armor.name} (clean={self.clean_threshold}, limit={self.limit_total})")
-        print(f"[FO4] Weight transfer complete: {body.name} → {armor.name}")
-        return {'FINISHED'}
+        ok, reports = transfer_skin_weights_shared(
+            context,
+            clean_threshold=self.clean_threshold,
+            limit_total=self.limit_total,
+            vert_mapping=self.vert_mapping,
+            clean_and_limit=self.clean_and_limit,
+        )
+        for level, msg in reports:
+            self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_CopyPyNIFRiggedSettings(bpy.types.Operator):

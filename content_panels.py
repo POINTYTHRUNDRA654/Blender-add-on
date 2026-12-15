@@ -69,24 +69,12 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         # ── Asset-path status banner ─────────────────────────────────────────
         _draw_game_path_box(layout, context)
 
-        # Create from a reference image — two paths depending on what the
-        # source actually needs to be: a flat billboard/leaf-card (cheap,
-        # matches the real FO4 LOD-billboard/leaf-card convention for
-        # anything genuinely flat), or a full AI 3D reconstruction (for
-        # trunks/stems/anything with real depth).
+        # Create from a reference image (front door lives in 1. Get a Mesh)
         box = layout.box()
         box.label(text="Create From Reference Image", icon='IMAGE_DATA')
         sub = box.column(align=True)
         sub.scale_y = 0.75
-        sub.label(text="Flat foliage/billboards/signage → Plane", icon='INFO')
-        sub.label(text="Trunks/props with real depth → 3D Mesh (AI)", icon='INFO')
-        box.separator()
-        row = box.row()
-        row.scale_y = 1.2
-        row.operator("fo4.image_to_plane_fo4", text="Image → Plane", icon='MESH_PLANE')
-        row = box.row()
-        row.scale_y = 1.2
-        row.operator("fo4.image_to_mesh_fo4", text="Image → 3D Mesh (AI)", icon='MESH_MONKEY')
+        sub.label(text="Use 1. Get a Mesh above for Image → Plane / 3D Mesh (AI).", icon='INFO')
 
         # Import & Retopologize (AI-generated meshes: Meshy, etc.)
         box = layout.box()
@@ -159,51 +147,19 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         row.enabled = has_mesh
         row.operator("fo4.import_glb_as_lod", text="Import GLB / GLTF as LOD", icon='IMPORT')
 
-        # Wind animation
+        # Wind animation (unified in 7. Wind, Rig & Animation)
         box = layout.box()
         box.label(text="Wind Animation", icon='FORCE_WIND')
         has_veg = bool(obj and obj.type == 'MESH')
-        has_sel = bool([o for o in context.selected_objects if o.type == 'MESH'])
-        # Primary: Smart auto-detect (correct path for vegetation)
+        sub_w = box.column(align=True)
+        sub_w.scale_y = 0.75
+        sub_w.label(text="Use 7. Wind, Rig & Animation → Prepare Wind —", icon='INFO')
+        sub_w.label(text="Inspector wind (SOLID_3D / Cards), kelp/coral, static & scan.", icon='BLANK1')
         smart_row = box.row()
         smart_row.enabled = has_veg
         smart_row.scale_y = 1.2
-        smart_row.operator("fo4.smart_wind_setup", text="Smart Wind Setup (Auto)", icon='FORCE_WIND')
-        # Manual fine-grained controls
-        col = box.column(align=True)
-        col.enabled = has_veg
-        r1 = col.row(align=True)
-        r1.operator("fo4.vegetation_wind_setup", text="Vegetation Wind (Vertex Groups)", icon='PARTICLES')
-        r1.operator("fo4.generate_wind_weights", text="", icon='WPAINT_HLT')
-        uw = col.row(align=True)
-        op = uw.operator("fo4.vegetation_wind_setup", text="Underwater: Kelp / Seaweed", icon='MOD_OCEAN')
-        op.preset = 'KELP'
-        op = uw.operator("fo4.vegetation_wind_setup", text="Soft Coral", icon='MOD_OCEAN')
-        op.preset = 'CORAL_SOFT'
-        # Batch wind pipeline disabled in the public build -- unreliable across the
-        # range of mesh shapes real FO4 vegetation/props come in (verified 2026-09;
-        # see DEVELOPMENT_NOTES.md and ui_panels.py's ENABLE_BATCH_WIND_TOOLS flag).
-        # Kept here, commented, so it isn't lost -- still fully working locally.
-        ENABLE_BATCH_WIND_TOOLS = False
-        if ENABLE_BATCH_WIND_TOOLS:
-            r2 = col.row()
-            r2.enabled = has_sel
-            r2.operator("fo4.batch_apply_wind_animation", text="Batch: Wind Anim (Selected)", icon='ANIM')
-            r3 = col.row()
-            r3.enabled = has_sel
-            r3.operator("fo4.scan_wind_readiness", text="Scan Wind Readiness", icon='CHECKMARK')
-            r4 = col.row()
-            r4.enabled = has_sel
-            r4.operator("fo4.test_wind_deformation", text="Test Wind Deformation", icon='MOD_PHYSICS')
-            r5 = col.row()
-            r5.enabled = has_sel
-            r5.operator("fo4.weld_wind_seams", text="Weld Wind Seams (Targeted)", icon='AUTOMERGE_ON')
-        sub = col.column(align=True)
-        sub.scale_y = 0.75
-        sub.label(text="Run after adding geometry to an already wind-rigged", icon='INFO')
-        sub.label(text="mesh (Solidify, join, etc.) to catch pieces separating.")
-        sub.label(text="Use Weld Wind Seams instead of a manual Merge by", icon='INFO')
-        sub.label(text="Distance -- it only welds the flagged seam, not everything.")
+        smart_row.operator("fo4.smart_prepare_wind_mesh",
+                           text="Prepare Wind (Inspector Auto / All Modes)", icon='FORCE_WIND')
 
         # Leaf card setup (one-click for AI-generated foliage)
         box = layout.box()
@@ -239,9 +195,9 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         row.enabled = bool(obj and obj.type == 'MESH')
         row.operator("fo4.export_vegetation_as_nif",
                      text="Export Vegetation NIF", icon='FILE_BLEND')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.check_against_game", text="Check Against Game", icon='VIEWZOOM')
+        chk_note = box.column(align=True)
+        chk_note.scale_y = 0.75
+        chk_note.label(text="Check Against Game: 2. Inspect & Check / 9. Export.", icon='INFO')
 
         # Baking
         box = layout.box()
@@ -419,10 +375,12 @@ class FO4_PT_WorldBuildingPanel(_FO4SubPanel):
         box.label(text="Workshop/Settlement", icon='TOOL_SETTINGS')
         box.operator("fo4.create_workshop_object", text="Create Workshop Object", icon='ADD')
 
-        # Navigation
+        # Navigation (consolidated in 10. Game Data → NavMesh)
         box = layout.box()
         box.label(text="Navigation", icon='ORIENTATION_NORMAL')
-        box.operator("fo4.create_navmesh", text="Create NavMesh Helper", icon='MESH_GRID')
+        sub_nav = box.column(align=True)
+        sub_nav.scale_y = 0.78
+        sub_nav.label(text="Use 10. Game Data → NavMesh (Generate / Helper / Validate).", icon='INFO')
 
         # Lighting
         box = layout.box()

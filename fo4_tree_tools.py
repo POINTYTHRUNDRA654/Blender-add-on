@@ -478,6 +478,55 @@ class FO4_OT_TreeLeafCards(Operator):
         return {'FINISHED'}
 
 
+def apply_tree_wind_vanilla(context):
+    """Shared backend for vanilla tree wind (wood still, leaf cards ramp 0..1).
+    Returns ``(ok, level, message)``.
+    """
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    wood = context.active_object
+    if not wood or wood.type != 'MESH':
+        return False, 'ERROR', "Select the trunk/wood mesh as active (and leaf card mesh(es) selected)"
+    cards = [o for o in context.selected_objects if o.type == 'MESH' and o is not wood]
+    _wind_write(wood, [0.0] * len(wood.data.vertices))
+    dg = context.evaluated_depsgraph_get()
+    bvh = BVHTree.FromObject(wood, dg)
+    inv = wood.matrix_world.inverted()
+    n_cards = 0
+    for co in cards:
+        me = co.data
+        W = np.array([tuple(co.matrix_world @ v.co) for v in me.vertices])
+        par = list(range(len(W)))
+
+        def fnd(x):
+            while par[x] != x:
+                par[x] = par[par[x]]; x = par[x]
+            return x
+        for e in me.edges:
+            a, b = fnd(e.vertices[0]), fnd(e.vertices[1])
+            if a != b:
+                par[a] = b
+        groups = {}
+        for i in range(len(W)):
+            groups.setdefault(fnd(i), []).append(i)
+        vals = np.zeros(len(W))
+        for ids in groups.values():
+            ids = np.array(ids)
+            dist = []
+            for i in ids:
+                loc, _n, _x, _d = bvh.find_nearest(inv @ Vector(W[i]))
+                dist.append((wood.matrix_world @ loc - Vector(W[i])).length if loc is not None else 0.0)
+            base = W[ids[int(np.argmin(dist))]]
+            d = np.linalg.norm(W[ids] - base, axis=1)
+            vals[ids] = d / d.max() if d.max() > 0 else 0.0
+            n_cards += 1
+        _wind_write(co, vals.tolist())
+    return True, 'INFO', (
+        f"'{wood.name}' wind 0 (still); {n_cards} card(s) in {len(cards)} mesh(es) ramp 0 "
+        f"at the trunk side to 1 at the tip (vanilla pre-war trees)"
+    )
+
+
 class FO4_OT_TreeWindVanilla(Operator):
     """Vanilla tree wind: the active mesh (trunk and branches) stays still (0); every other selected mesh
     is leaf cards, each card ramping 0 where it is nearest the trunk mesh to 1 at its far end"""
@@ -491,46 +540,9 @@ class FO4_OT_TreeWindVanilla(Operator):
         return o is not None and o.type == 'MESH'
 
     def execute(self, context):
-        from mathutils import Vector
-        from mathutils.bvhtree import BVHTree
-        wood = context.active_object
-        cards = [o for o in context.selected_objects if o.type == 'MESH' and o is not wood]
-        _wind_write(wood, [0.0] * len(wood.data.vertices))
-        dg = context.evaluated_depsgraph_get()
-        bvh = BVHTree.FromObject(wood, dg)
-        inv = wood.matrix_world.inverted()
-        n_cards = 0
-        for co in cards:
-            me = co.data
-            W = np.array([tuple(co.matrix_world @ v.co) for v in me.vertices])
-            par = list(range(len(W)))
-
-            def fnd(x):
-                while par[x] != x:
-                    par[x] = par[par[x]]; x = par[x]
-                return x
-            for e in me.edges:
-                a, b = fnd(e.vertices[0]), fnd(e.vertices[1])
-                if a != b:
-                    par[a] = b
-            groups = {}
-            for i in range(len(W)):
-                groups.setdefault(fnd(i), []).append(i)
-            vals = np.zeros(len(W))
-            for ids in groups.values():
-                ids = np.array(ids)
-                dist = []
-                for i in ids:
-                    loc, _n, _x, _d = bvh.find_nearest(inv @ Vector(W[i]))
-                    dist.append((wood.matrix_world @ loc - Vector(W[i])).length if loc is not None else 0.0)
-                base = W[ids[int(np.argmin(dist))]]
-                d = np.linalg.norm(W[ids] - base, axis=1)
-                vals[ids] = d / d.max() if d.max() > 0 else 0.0
-                n_cards += 1
-            _wind_write(co, vals.tolist())
-        self.report({'INFO'}, f"'{wood.name}' wind 0 (still); {n_cards} card(s) in {len(cards)} mesh(es) ramp 0 "
-                              f"at the trunk side to 1 at the tip (vanilla pre-war trees)")
-        return {'FINISHED'}
+        ok, level, msg = apply_tree_wind_vanilla(context)
+        self.report({level}, msg)
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 class FO4_OT_RigidSwayNif(Operator):
