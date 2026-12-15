@@ -639,6 +639,16 @@ class FO4_OT_EnhanceTexture(bpy.types.Operator):
     bl_label   = "Enhance Texture (AI)"
     bl_options = {'REGISTER', 'UNDO'}
 
+    mode: bpy.props.EnumProperty(
+        name="Mode",
+        default='ENHANCE_MAPS',
+        items=[
+            ('ENHANCE_MAPS', "Enhance + Normal & Specular",
+             "AI upscale plus detail normal + specular/gloss maps calibrated for FO4"),
+            ('UPSCALE_ONLY', "AI Upscale Only",
+             "Upscale diffuse cleanly using Real-ESRGAN (or crisp Lanczos fallback) without extra maps"),
+        ],
+    )
     source: bpy.props.EnumProperty(
         name="Source", default='OBJECT', options={'SKIP_SAVE'},
         items=[('OBJECT', "Texture on Active Object", "A texture inside Blender on the active object"),
@@ -690,25 +700,38 @@ class FO4_OT_EnhanceTexture(bpy.types.Operator):
 
     def draw(self, context):
         col = self.layout.column()
+        col.prop(self, "mode")
         if self._object_mode():
             col.prop(self, "image_name")
         col.prop(self, "out_scale")
-        col.prop(self, "surface")
-        row = col.row(align=True)
-        row.prop(self, "generate_normal")
-        row.prop(self, "generate_specular")
-        sub = col.column()
-        sub.enabled = self.generate_normal
-        sub.prop(self, "normal_strength")
+        if self.mode == 'ENHANCE_MAPS':
+            col.prop(self, "surface")
+            row = col.row(align=True)
+            row.prop(self, "generate_normal")
+            row.prop(self, "generate_specular")
+            sub = col.column()
+            sub.enabled = self.generate_normal
+            sub.prop(self, "normal_strength")
+            if self._object_mode():
+                sub.prop(self, "combine_normal")
         if self._object_mode():
-            sub.prop(self, "combine_normal")
             col.prop(self, "apply_to_object")
             col.prop(self, "output_dir", text="Also Save To")
         else:
             col.prop(self, "output_dir")
-        col.prop(self, "to_dds")
+        if self.mode == 'ENHANCE_MAPS':
+            col.prop(self, "to_dds")
 
     def execute(self, context):
+        if self.mode == 'UPSCALE_ONLY' and self._object_mode():
+            from . import texture_inblender as inb
+            ok, msg, level, _img = inb.upscale_object_image(
+                context.active_object, self.image_name, int(self.out_scale),
+                self.apply_to_object, self.output_dir,
+            )
+            self.report({level}, msg)
+            return {'FINISHED'} if ok else {'CANCELLED'}
+
         if self._object_mode():
             ok, msg, level, res = enhance_object_image(
                 context.active_object, self.image_name, int(self.out_scale), self.surface,
@@ -725,6 +748,18 @@ class FO4_OT_EnhanceTexture(bpy.types.Operator):
             return {'CANCELLED'}
         out_dir = bpy.path.abspath(self.output_dir) if self.output_dir else os.path.dirname(path)
         os.makedirs(out_dir, exist_ok=True)
+        if self.mode == 'UPSCALE_ONLY':
+            try:
+                from . import realesrgan_helpers
+                if realesrgan_helpers:
+                    ok, msg = realesrgan_helpers.RealESRGANHelpers.upscale_krea_legacy_style(
+                        path, None, int(self.out_scale)
+                    )
+                    self.report({'INFO'} if ok else {'WARNING'}, msg)
+                    return {'FINISHED'} if ok else {'CANCELLED'}
+            except Exception as e:
+                self.report({'ERROR'}, f"Upscale failed: {e}")
+                return {'CANCELLED'}
         result = enhance_texture(texture_path=path, tier=self.tier, output_dir=out_dir,
                                  normal_strength=self.normal_strength, generate_normal=self.generate_normal,
                                  generate_specular=self.generate_specular, to_dds=self.to_dds,

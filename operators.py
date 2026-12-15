@@ -2965,58 +2965,136 @@ class FO4_OT_ValidateMesh(Operator):
 
 # Texture Operators
 
+def _setup_standard_material_shared(obj):
+    """Shared standard FO4 material creation/preservation."""
+    if not texture_helpers:
+        return False, 'ERROR', "texture_helpers module failed to load"
+    existing = obj.data.materials[0] if obj.data.materials else None
+    if existing and existing.use_nodes:
+        nodes = existing.node_tree.nodes
+        has_texture = False
+        for node in nodes:
+            if node.type == 'BSDF_PRINCIPLED':
+                sock = node.inputs.get('Base Color')
+                if sock and sock.links and sock.links[0].from_node.type == 'TEX_IMAGE':
+                    has_texture = True
+                    break
+            if node.type == 'TEX_IMAGE' and (
+                node.name in {'Diffuse', 'Base'} or node.label in {'Diffuse', 'Base'}
+            ):
+                has_texture = True
+                break
+        if has_texture:
+            return True, 'INFO', (
+                f"'{existing.name}' already has a diffuse texture — skipped. "
+                "Delete the existing material first if you want a fresh one."
+            )
+    try:
+        had_material = any(m for m in obj.data.materials)
+        mat = texture_helpers.TextureHelpers.setup_fo4_material(obj)
+        if had_material:
+            return True, 'INFO', f"Kept the existing material '{mat.name}' (nothing replaced)"
+        return True, 'INFO', f"Created FO4 material: {mat.name}"
+    except Exception as e:
+        return False, 'ERROR', f"Failed to create material: {str(e)}"
+
+
+def _setup_vegetation_material_shared(obj):
+    """Shared FO4 Alpha-Clip vegetation material setup."""
+    if not texture_helpers:
+        return False, 'ERROR', "texture_helpers module unavailable"
+    mat = texture_helpers.TextureHelpers.setup_vegetation_material(obj)
+    if mat is None:
+        return False, 'ERROR', "Failed to create vegetation material"
+    msg = (
+        f"Vegetation material set up on '{obj.name}': "
+        "Alpha Clip enabled (threshold 0.5 = 128/255), backface culling disabled. "
+        "Now install a diffuse texture with an alpha channel (BC3 / DXT5 DDS)."
+    )
+    return True, 'INFO', msg
+
+
+def _setup_hd_material_shared(obj, emission_strength=0.0, roughness=0.5, use_alpha_clip=False):
+    """Shared FO4 4K HD PBR material setup (with optional glow & alpha clip)."""
+    had_material = any(m for m in obj.data.materials)
+    if texture_helpers:
+        mat = texture_helpers.TextureHelpers.setup_fo4_material(obj)
+    elif had_material:
+        mat = obj.active_material or next(m for m in obj.data.materials if m)
+    else:
+        mat = bpy.data.materials.new(name=f"{obj.name}_HD_Material")
+        mat.use_nodes = True
+        if obj.data.materials:
+            obj.data.materials[0] = mat
+        else:
+            obj.data.materials.append(mat)
+    if mat is None:
+        return False, 'ERROR', "Failed to create material"
+
+    pbsdf = None
+    for node in mat.node_tree.nodes:
+        if node.type == 'BSDF_PRINCIPLED':
+            pbsdf = node
+            break
+    if pbsdf:
+        rough = pbsdf.inputs.get("Roughness")
+        if rough and not rough.is_linked:
+            rough.default_value = roughness
+        emit_str = pbsdf.inputs.get("Emission Strength")
+        if emit_str and not emit_str.is_linked and (
+                not had_material or emission_strength > emit_str.default_value):
+            emit_str.default_value = emission_strength
+        metallic = pbsdf.inputs.get("Metallic")
+        if metallic and not metallic.is_linked and not had_material:
+            metallic.default_value = 0.0
+
+    if use_alpha_clip:
+        mat.blend_method = 'CLIP'
+        mat.alpha_threshold = 0.5
+        mat.use_backface_culling = False
+    elif not had_material:
+        mat.blend_method = 'OPAQUE'
+        mat.use_backface_culling = True
+
+    try:
+        if emission_strength > 0.0:
+            mat["fo4_shader_type"] = "glowmap"
+        elif not mat.get("fo4_shader_type"):
+            mat["fo4_shader_type"] = "default"
+    except Exception:
+        pass
+
+    alpha_note = " • Alpha Clip enabled (vegetation/foliage)" if use_alpha_clip else ""
+    glow_note = (
+        f" • Emission Strength = {emission_strength:.1f}"
+        " (install _g.dds to see glow in-game)"
+        if emission_strength > 0.0 else
+        " • Emission = 0 (install _g.dds then raise Emission Strength)"
+    )
+    msg = (
+        f"HD material {'set up on existing material of' if had_material else 'created on'} '{obj.name}': "
+        f"Roughness={roughness:.2f}.{alpha_note}{glow_note}"
+        "  Next: install textures via the Texture Helpers panel, then Export BGSM."
+    )
+    return True, 'INFO', msg
+
+
 class FO4_OT_SetupTextures(Operator):
     """Setup Fallout 4 materials"""
     bl_idname = "fo4.setup_textures"
     bl_label = "Setup FO4 Materials"
     bl_options = {'REGISTER', 'UNDO'}
-    
-    def execute(self, context):
-        if not texture_helpers:
-            self.report({'ERROR'}, "texture_helpers module failed to load")
-            return {'CANCELLED'}
-        obj = context.active_object
 
+    def execute(self, context):
+        obj = context.active_object
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
-
-        # If the object already has a material with a diffuse texture wired up
-        # (either PyNifly import format or named-node format) don't replace it.
-        existing = obj.data.materials[0] if obj.data.materials else None
-        if existing and existing.use_nodes:
-            nodes = existing.node_tree.nodes
-            has_texture = False
-            for node in nodes:
-                if node.type == 'BSDF_PRINCIPLED':
-                    sock = node.inputs.get('Base Color')
-                    if sock and sock.links and sock.links[0].from_node.type == 'TEX_IMAGE':
-                        has_texture = True
-                        break
-                if node.type == 'TEX_IMAGE' and (
-                    node.name in {'Diffuse', 'Base'} or node.label in {'Diffuse', 'Base'}
-                ):
-                    has_texture = True
-                    break
-            if has_texture:
-                self.report({'INFO'},
-                    f"'{existing.name}' already has a diffuse texture — skipped. "
-                    "Delete the existing material first if you want a fresh one.")
-                return {'FINISHED'}
-
-        try:
-            had_material = any(m for m in obj.data.materials)
-            mat = texture_helpers.TextureHelpers.setup_fo4_material(obj)
-            if had_material:
-                self.report({'INFO'}, f"Kept the existing material '{mat.name}' (nothing replaced)")
-            else:
-                self.report({'INFO'}, f"Created FO4 material: {mat.name}")
-                _notify(f"Material created: {mat.name}", 'INFO')
-        except Exception as e:
-            self.report({'ERROR'}, f"Failed to create material: {str(e)}")
-            return {'CANCELLED'}
-
-        return {'FINISHED'}
+        ok, level, msg = _setup_standard_material_shared(obj)
+        self.report({level}, msg)
+        if ok and msg.startswith("Created FO4 material:"):
+            _notify(f"Material created: {msg.split(': ', 1)[1]}", 'INFO')
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 class FO4_OT_InstallTexture(Operator):
     """Install texture into material"""
@@ -11835,46 +11913,102 @@ class FO4_OT_AddCustomCollision(Operator):
 
 
 class FO4_OT_SmartMaterialSetup(Operator):
-    """Intelligently setup materials based on available textures"""
+    """Unified Stage 5 material front door: Load from Folder, Standard FO4 Material, HD (4K + Glow), or Vegetation (Alpha Clip)."""
     bl_idname = "fo4.smart_material_setup"
     bl_label = "Smart Material Setup"
-    bl_options = {'REGISTER'}
+    bl_options = {'REGISTER', 'UNDO'}
 
+    setup_mode: EnumProperty(
+        name="Setup Mode",
+        items=[
+            ('FROM_DIRECTORY', "Auto-Load from Texture Folder", "Create material and auto-wire diffuse/normal/specular files from a folder"),
+            ('STANDARD', "Standard FO4 Material", "Create standard FO4 shader node setup (preserves existing textures)"),
+            ('HD_4K', "HD PBR (4K + Glow)", "Configure 5-slot FO4 PBR shader defaults with glow/emissive readiness"),
+            ('VEGETATION', "Vegetation (Alpha Clip + Two-Sided)", "Configure foliage material with Alpha Clip and disabled backface culling"),
+        ],
+        default='FROM_DIRECTORY',
+    )
     texture_directory: StringProperty(
         name="Texture Directory",
         description="Directory containing textures",
         subtype='DIR_PATH'
     )
+    emission_strength: bpy.props.FloatProperty(
+        name="Emission Strength",
+        default=0.0,
+        min=0.0,
+        max=100.0,
+        soft_max=30.0,
+    )
+    roughness: bpy.props.FloatProperty(
+        name="Default Roughness",
+        default=0.5,
+        min=0.0,
+        max=1.0,
+    )
+    use_alpha_clip: bpy.props.BoolProperty(
+        name="Alpha Clip (vegetation / foliage)",
+        default=False,
+    )
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "setup_mode")
+        if self.setup_mode == 'FROM_DIRECTORY':
+            layout.prop(self, "texture_directory")
+        elif self.setup_mode == 'HD_4K':
+            layout.prop(self, "emission_strength")
+            layout.prop(self, "roughness")
+            layout.prop(self, "use_alpha_clip")
 
     def execute(self, context):
-        if not texture_helpers:
-            self.report({'ERROR'}, "texture_helpers module not available")
-            return {'CANCELLED'}
         obj = context.active_object
-
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
-        
+
+        if self.setup_mode == 'STANDARD':
+            ok, level, msg = _setup_standard_material_shared(obj)
+            self.report({level}, msg)
+            if ok:
+                _notify(msg, 'INFO')
+            return {'FINISHED'} if ok else {'CANCELLED'}
+
+        if self.setup_mode == 'VEGETATION':
+            ok, level, msg = _setup_vegetation_material_shared(obj)
+            self.report({level}, msg)
+            if ok:
+                _notify("Vegetation material (alpha clip + two-sided) applied", 'INFO')
+            return {'FINISHED'} if ok else {'CANCELLED'}
+
+        if self.setup_mode == 'HD_4K':
+            ok, level, msg = _setup_hd_material_shared(
+                obj,
+                emission_strength=self.emission_strength,
+                roughness=self.roughness,
+                use_alpha_clip=self.use_alpha_clip,
+            )
+            self.report({level}, msg)
+            if ok:
+                _notify(f"HD material applied to '{obj.name}' (4K-ready)", 'INFO')
+            return {'FINISHED'} if ok else {'CANCELLED'}
+
+        # FROM_DIRECTORY (existing behavior)
+        if not texture_helpers:
+            self.report({'ERROR'}, "texture_helpers module not available")
+            return {'CANCELLED'}
         if not self.texture_directory:
             self.report({'ERROR'}, "No texture directory specified")
             return {'CANCELLED'}
-        
+
         try:
             import os
-            
-            # Setup FO4 material
             texture_helpers.TextureHelpers.setup_fo4_material(obj)
-            
-            # Look for common texture names
             texture_files = os.listdir(self.texture_directory)
             textures_found = []
-            
             for filename in texture_files:
                 filepath = os.path.join(self.texture_directory, filename)
                 lower_name = filename.lower()
-                
-                # Try to identify texture type by name
                 if any(x in lower_name for x in ['diffuse', 'color', 'albedo', '_d.']):
                     texture_helpers.TextureHelpers.install_texture(obj, filepath, 'Diffuse')
                     textures_found.append("Diffuse")
@@ -11884,24 +12018,19 @@ class FO4_OT_SmartMaterialSetup(Operator):
                 elif any(x in lower_name for x in ['specular', 'spec', '_s.', 'rough']):
                     texture_helpers.TextureHelpers.install_texture(obj, filepath, 'Specular')
                     textures_found.append("Specular")
-            
+
             if textures_found:
                 self.report({'INFO'}, f"Loaded textures: {', '.join(textures_found)}")
-                _notify(
-                    f"Loaded {len(textures_found)} textures", 'INFO'
-                )
+                _notify(f"Loaded {len(textures_found)} textures", 'INFO')
             else:
                 self.report({'WARNING'}, "No textures found in directory")
-            
             return {'FINISHED'}
-            
         except Exception as e:
             self.report({'ERROR'}, f"Smart material setup failed: {str(e)}")
             return {'CANCELLED'}
-    
+
     def invoke(self, context, event):
-        context.window_manager.fileselect_add(self)
-        return {'RUNNING_MODAL'}
+        return context.window_manager.invoke_props_dialog(self, width=380)
 
 
 # Landscaping and Vegetation Operators
@@ -13424,20 +13553,12 @@ class FO4_OT_SetupVegetationMaterial(Operator):
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
-        mat = texture_helpers.TextureHelpers.setup_vegetation_material(obj)
-        if mat is None:
-            self.report({'ERROR'}, "Failed to create vegetation material")
-            return {'CANCELLED'}
-        msg = (
-            f"Vegetation material set up on '{obj.name}': "
-            "Alpha Clip enabled (threshold 0.5 = 128/255), backface culling disabled. "
-            "Now install a diffuse texture with an alpha channel (BC3 / DXT5 DDS)."
-        )
-        self.report({'INFO'}, msg)
-        _notify(
-            "Vegetation material (alpha clip + two-sided) applied", 'INFO'
-        )
-        return {'FINISHED'}
+        ok, level, msg = _setup_vegetation_material_shared(obj)
+        self.report({level}, msg)
+        if ok:
+            _notify("Vegetation material (alpha clip + two-sided) applied", 'INFO')
+            return {'FINISHED'}
+        return {'CANCELLED'}
 
 
 class FO4_OT_CheckAgainstGame(Operator):
@@ -16276,96 +16397,16 @@ class FO4_OT_SetupHDMaterial(Operator):
             self.report({'ERROR'}, "No mesh object selected")
             return {'CANCELLED'}
 
-        # A material the mesh already has is kept, with its textures; the HD
-        # settings below are added to it.  ("Replace Existing Material" used
-        # to swap it for an empty one, on by default.)
-        had_material = any(m for m in obj.data.materials)
-        if texture_helpers:
-            mat = texture_helpers.TextureHelpers.setup_fo4_material(obj)
-        elif had_material:
-            mat = obj.active_material or next(m for m in obj.data.materials if m)
-        else:
-            # Minimal fallback – create a plain Principled BSDF material.
-            mat = bpy.data.materials.new(name=f"{obj.name}_HD_Material")
-            mat.use_nodes = True
-            if obj.data.materials:
-                obj.data.materials[0] = mat
-            else:
-                obj.data.materials.append(mat)
-
-        if mat is None:
-            self.report({'ERROR'}, "Failed to create material")
-            return {'CANCELLED'}
-
-        # ── PBR defaults ──────────────────────────────────────────────────────
-        # Only on inputs no texture drives, so nothing already wired changes.
-        pbsdf = None
-        for node in mat.node_tree.nodes:
-            if node.type == 'BSDF_PRINCIPLED':
-                pbsdf = node
-                break
-
-        if pbsdf:
-            rough = pbsdf.inputs.get("Roughness")
-            if rough and not rough.is_linked:
-                rough.default_value = self.roughness
-
-            # Emission strength (applied to the emission channel; the actual
-            # glow is only visible after installing a _g.dds image).  An
-            # existing glow is never turned down.
-            emit_str = pbsdf.inputs.get("Emission Strength")
-            if emit_str and not emit_str.is_linked and (
-                    not had_material or self.emission_strength > emit_str.default_value):
-                emit_str.default_value = self.emission_strength
-
-            # Metallic set to 0 by default (non-metallic PBR baseline) on a new material.
-            metallic = pbsdf.inputs.get("Metallic")
-            if metallic and not metallic.is_linked and not had_material:
-                metallic.default_value = 0.0
-
-        # ── Alpha settings for vegetation ────────────────────────────────────
-        # Alpha Clip off leaves an existing material's cutout as it is.
-        if self.use_alpha_clip:
-            mat.blend_method = 'CLIP'
-            mat.alpha_threshold = 0.5
-            mat.use_backface_culling = False
-        elif not had_material:
-            mat.blend_method = 'OPAQUE'
-            mat.use_backface_culling = True
-
-        # ── Tag material so BGSM exporter picks up the right shader hints ──
-        # "glowmap" hint ensures SF1_EMIT_ENABLED + SF2_GLOW_MAP are written
-        # even before the _g.dds image is loaded into the Glow node.
-        try:
-            if self.emission_strength > 0.0:
-                mat["fo4_shader_type"] = "glowmap"
-            elif not mat.get("fo4_shader_type"):
-                mat["fo4_shader_type"] = "default"
-        except Exception:
-            pass
-
-        # ── User-facing summary ───────────────────────────────────────────────
-        alpha_note = " • Alpha Clip enabled (vegetation/foliage)" if self.use_alpha_clip else ""
-        glow_note  = (
-            f" • Emission Strength = {self.emission_strength:.1f}"
-            " (install _g.dds to see glow in-game)"
-            if self.emission_strength > 0.0 else
-            " • Emission = 0 (install _g.dds then raise Emission Strength)"
+        ok, level, msg = _setup_hd_material_shared(
+            obj,
+            emission_strength=self.emission_strength,
+            roughness=self.roughness,
+            use_alpha_clip=self.use_alpha_clip,
         )
-        msg = (
-            f"HD material {'set up on existing material of' if had_material else 'created on'} '{obj.name}': "
-            f"Roughness={self.roughness:.2f}."
-            f"{alpha_note}"
-            f"{glow_note}"
-            "  Next: install textures via the Texture Helpers panel, "
-            "then Export BGSM."
-        )
-        self.report({'INFO'}, msg)
-        if notification_system:
-            _notify(
-                f"HD material applied to '{obj.name}' (4K-ready)", 'INFO'
-            )
-        return {'FINISHED'}
+        self.report({level}, msg)
+        if ok and notification_system:
+            _notify(f"HD material applied to '{obj.name}' (4K-ready)", 'INFO')
+        return {'FINISHED'} if ok else {'CANCELLED'}
 
 
 # ---------------------------------------------------------------------------

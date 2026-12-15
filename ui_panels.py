@@ -1043,204 +1043,13 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             row.enabled = bool(has_mesh)
             row.operator("fo4.split_mesh_poly_limit", text="Split at Poly Limit", icon='MOD_BOOLEAN')
 
-            # ── UV & Texture Workflow ────────────────────────────────────
-            uv_box = layout.box()
-            uv_box.label(text="UV & Texture Workflow", icon='UV')
-
-            # Step 1 - status
-            if has_mesh:
-                mesh = obj.data
-                uv_ok = bool(mesh.uv_layers)
-                mat_ok = bool(mesh.materials and mesh.materials[0])
-                uv_icon = 'CHECKMARK' if uv_ok else 'ERROR'
-                mat_icon = 'CHECKMARK' if mat_ok else 'ERROR'
-                uv_box.label(
-                    text=("UV Map: " + mesh.uv_layers[0].name) if uv_ok else "UV Map: None",
-                    icon=uv_icon,
-                )
-                uv_box.label(
-                    text=("Material: " + mesh.materials[0].name) if mat_ok else "Material: None",
-                    icon=mat_icon,
-                )
-                uv_box.separator()
-
-            # Step 1 - one-click setup (UV + texture + material in one go)
-            uv_box.label(text="Step 1 - Setup UV + Bind Texture:", icon='FORWARD')
-            row = uv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator(
-                "fo4.setup_uv_with_texture",
-                text="Setup UV + Texture (All-in-One)",
-                icon='TEXTURE',
-            )
-
-            # Step 1b - Hybrid workflow for complex / organic meshes
-            uv_box.separator()
-            uv_box.label(
-                text="Complex Mesh? (plants, foliage, armor) →",
-                icon='QUESTION',
-            )
-            row = uv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator(
-                "fo4.scan_uv_complexity",
-                text="Scan UV Complexity",
-                icon='VIEWZOOM',
-            )
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator(
-                "fo4.smart_seam_mark",
-                text="Scan & Mark Seams",
-                icon='MOD_EDGESPLIT',
-            )
-            row.operator(
-                "fo4.hybrid_unwrap",
-                text="Hybrid Unwrap",
-                icon='UV_SYNC_SELECT',
-            )
-
-            # Branch / Part Seam Tools — click-driven seam authoring for
-            # organic, branching meshes (plants, tentacles, pipes, limbs).
-            # Distinct from the global auto-seamer above: these are manual,
-            # per-branch clicks so the modder controls exactly where each
-            # UV island boundary goes.
-            uv_box.separator()
-            uv_box.label(
-                text="Branch / Part Seam Tools (click-driven) →",
-                icon='RESTRICT_SELECT_OFF',
-            )
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator(
-                "fo4.ring_seam_at_point",
-                text="Ring Seam (click branch)",
-                icon='MESH_CIRCLE',
-            )
-            row.operator(
-                "fo4.split_seam_between_points",
-                text="Split Seam (click 2 ends)",
-                icon='EDGESEL',
-            )
-            row = uv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator(
-                "fo4.finish_branch_seams_and_unwrap",
-                text="Finish Seaming → Unwrap",
-                icon='CHECKMARK',
-            )
-
-            obj = context.active_object
-            has_bake_src = (
-                obj and obj.type == 'MESH'
-                and obj.data.uv_layers.get('UV_bake_src') is not None
-            )
-            if has_bake_src:
-                row2 = uv_box.row()
-                row2.alert = True
-                row2.operator(
-                    "fo4.rebake_texture_to_uv",
-                    text="Rebake Texture to New UV",
-                    icon='RENDER_STILL',
-                )
-            # Foliage / leaf-card mesh UV — shows for all meshes
-            row_fol = uv_box.row()
-            row_fol.enabled = bool(has_mesh)
-            row_fol.operator(
-                "fo4.foliage_uv_unwrap",
-                text="Foliage UV Unwrap (leaf cards)",
-                icon='SHADERFX',
-            )
-            row_atlas = uv_box.row()
-            row_atlas.enabled = bool(has_mesh)
-            row_atlas.operator(
-                "fo4.vegetation_atlas_uv",
-                text="Vegetation Atlas UV (orient + pack)",
-                icon='UV_FACESEL',
-            )
-            uv_box.separator()
-
-            # Step 2 - face-picking for selective unwrap
-            uv_box.label(text="Step 2 - Select faces to unwrap:", icon='FORWARD')
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator(
-                "fo4.pick_faces_for_unwrap",
-                text="Pick Faces to Unwrap",
-                icon='UV_FACESEL',
-            )
-            row.operator(
-                "fo4.unwrap_selected_faces",
-                text="Unwrap Selected",
-                icon='UV_SYNC_SELECT',
-            )
-            uv_box.separator()
-
-            # Step 3 - re-unwrap if needed
-            uv_box.label(text="Step 3 - Adjust UV Map if needed:", icon='FORWARD')
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.re_unwrap_uv", text="Re-Unwrap UV", icon='UV_SYNC_SELECT')
-            row.operator("fo4.optimize_uvs",  text="Pack Islands", icon='UV_FACESEL')
-
-            # Step 4 - interactive UV editing
-            uv_box.label(text="Step 4 - Fine-tune in UV Editor:", icon='FORWARD')
-            row = uv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.open_uv_editing", text="Edit UV Map", icon='UV_ISLANDSEL')
-
-            # Ask Mossy
-            uv_box.separator()
-            uv_box.operator(
-                "fo4.ask_mossy_uv_advice",
-                text="Ask Mossy for Advice",
-                icon='LIGHT_HEMI',
-            )
-
-            # External UV tools (Ultimate Unwrap3D / Packer-IO round-trip)
-            uv_box.separator()
-            uv_box.label(text="External UV Tools (optional):", icon='FORWARD')
-            sub = uv_box.column(align=True)
-            sub.scale_y = 0.75
-            sub.label(text="Sends the mesh out with FO4-correct FBX settings already", icon='INFO')
-            sub.label(text="applied -- edit UVs there, save over the same file, reimport.")
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.open_in_unwrap3d", text="Open in Unwrap3D", icon='UV_DATA')
-            row.operator("fo4.reimport_from_unwrap3d", text="Reimport", icon='IMPORT')
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.open_in_packerio", text="Open in Packer-IO", icon='UV_DATA')
-            row.operator("fo4.reimport_from_packerio", text="Reimport", icon='IMPORT')
-            sub = uv_box.column(align=True)
-            sub.scale_y = 0.75
-            sub.label(text="For mesh cleanup/repair (not UV), see the", icon='INFO')
-            sub.label(text="'Mesh Tools (PyMeshLab)' panel below -- no export needed.")
-
-            # Wrap a reference photo onto the mesh, then hand-paint fixes
-            uv_box.separator()
-            uv_box.label(text="Wrap a Photo onto the Mesh:", icon='FORWARD')
-            sub = uv_box.column(align=True)
-            sub.scale_y = 0.75
-            sub.label(text="Frame the mesh in the 3-D viewport first --", icon='INFO')
-            sub.label(text="the photo projects from whatever angle you're looking from.")
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator(
-                "fo4.wrap_image_onto_mesh",
-                text="Wrap Image onto Mesh",
-                icon='IMAGE_DATA',
-            )
-            row.operator(
-                "fo4.retouch_wrapped_texture",
-                text="Retouch Texture",
-                icon='BRUSH_DATA',
-            )
-
-            # Export moved to Stage 9
-            uv_box.separator()
-            uv_box.label(text="Step 5 - Export:", icon='FORWARD')
-            uv_box.label(text="Use 9. Export & Package → Export to Fallout 4 (NIF).", icon='INFO')
+            # UV & Texture Workflow moved to Stage 4 (4. UV & Textures → Texture Helpers)
+            uv_ptr = layout.box()
+            uv_ptr.label(text="UV & Texture Workflow", icon='UV')
+            sub_uv = uv_ptr.column(align=True)
+            sub_uv.scale_y = 0.75
+            sub_uv.label(text="Use 4. UV & Textures → Texture Helpers —", icon='INFO')
+            sub_uv.label(text="all unwrap, seam, atlas & wrap tools live there.", icon='BLANK1')
 
             # ── Smart Presets ────────────────────────────────────────────
             self._draw_smart_presets_box(layout)
@@ -1304,42 +1113,9 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
             row.enabled = bool(has_mesh)
             row.operator("fo4.split_mesh_poly_limit", text="Split at Poly Limit", icon='MOD_BOOLEAN')
 
-            uv_box = layout.box()
-            uv_box.label(text="UV & Texture Workflow", icon='UV')
-            row = uv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.setup_uv_with_texture", text="Setup UV + Texture", icon='TEXTURE')
-            # Hybrid workflow for complex / organic meshes
-            uv_box.label(text="Complex Mesh? (plants, foliage, armor) →", icon='QUESTION')
-            row = uv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.scan_uv_complexity", text="Scan Complexity", icon='VIEWZOOM')
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.smart_seam_mark", text="Mark Seams", icon='MOD_EDGESPLIT')
-            row.operator("fo4.hybrid_unwrap",   text="Hybrid Unwrap", icon='UV_SYNC_SELECT')
-            # Face-selective unwrap
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.pick_faces_for_unwrap", text="Pick Faces", icon='UV_FACESEL')
-            row.operator("fo4.unwrap_selected_faces", text="Unwrap Selected", icon='UV_SYNC_SELECT')
-            row = uv_box.row(align=True)
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.re_unwrap_uv",  text="Re-Unwrap",     icon='UV_SYNC_SELECT')
-            row.operator("fo4.optimize_uvs",  text="Pack Islands",  icon='UV_FACESEL')
-            row_atlas2 = uv_box.row()
-            row_atlas2.enabled = bool(has_mesh)
-            row_atlas2.operator(
-                "fo4.vegetation_atlas_uv",
-                text="Vegetation Atlas UV",
-                icon='UV_FACESEL',
-            )
-            row = uv_box.row()
-            row.enabled = bool(has_mesh)
-            row.operator("fo4.open_uv_editing", text="Edit UV Map", icon='UV_ISLANDSEL')
-            uv_box.operator("fo4.ask_mossy_uv_advice", text="Ask Mossy", icon='LIGHT_HEMI')
-            uv_box.separator()
-            uv_box.label(text="Use 9. Export & Package to export as NIF.", icon='INFO')
+            uv_ptr = layout.box()
+            uv_ptr.label(text="UV & Texture Workflow", icon='UV')
+            uv_ptr.label(text="Use 4. UV & Textures → Texture Helpers.", icon='INFO')
 
             self._draw_smart_presets_box(layout)
 
@@ -1399,23 +1175,98 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
         ref_box.operator("fo4.scan_reference_mesh_library",
                          text="Scan Reference Library", icon='FILE_REFRESH')
 
-        box = layout.box()
-        box.label(text="Texture Setup", icon='TEXTURE')
-        row = box.row()
+        # ── UV & Texture Workflow ────────────────────────────────────
+        uv_box = layout.box()
+        uv_box.label(text="UV & Texture Workflow", icon='UV')
+        if has_mesh:
+            mesh = obj.data
+            uv_ok = bool(mesh.uv_layers)
+            mat_ok = bool(mesh.materials and mesh.materials[0])
+            uv_box.label(
+                text=("UV Map: " + mesh.uv_layers[0].name) if uv_ok else "UV Map: None",
+                icon='CHECKMARK' if uv_ok else 'ERROR',
+            )
+            uv_box.label(
+                text=("Material: " + mesh.materials[0].name) if mat_ok else "Material: None",
+                icon='CHECKMARK' if mat_ok else 'ERROR',
+            )
+            uv_box.separator()
+        row = uv_box.row()
         row.enabled = bool(has_mesh)
-        row.operator("fo4.setup_textures", text="Setup FO4 Materials", icon='MATERIAL')
-        # HD variant: full PBR with glow-map flags, 4K-compatible, BC7 guidance.
-        row_hd = box.row()
-        row_hd.enabled = bool(has_mesh)
-        row_hd.operator(
-            "fo4.setup_hd_material",
-            text="Setup HD Material (4K + Glow)",
-            icon='LIGHT_SUN',
+        row.operator("fo4.setup_uv_with_texture", text="Setup UV + Texture (All-in-One)", icon='TEXTURE')
+        uv_box.separator()
+        uv_box.label(text="Complex Mesh? (plants, foliage, armor) →", icon='QUESTION')
+        row = uv_box.row()
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.scan_uv_complexity", text="Scan UV Complexity", icon='VIEWZOOM')
+        row = uv_box.row(align=True)
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.smart_seam_mark", text="Scan & Mark Seams", icon='MOD_EDGESPLIT')
+        row.operator("fo4.hybrid_unwrap", text="Hybrid Unwrap", icon='UV_SYNC_SELECT')
+        uv_box.separator()
+        uv_box.label(text="Branch / Part Seam Tools (click-driven) →", icon='RESTRICT_SELECT_OFF')
+        row = uv_box.row(align=True)
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.ring_seam_at_point", text="Ring Seam (click branch)", icon='MESH_CIRCLE')
+        row.operator("fo4.split_seam_between_points", text="Split Seam (click 2 ends)", icon='EDGESEL')
+        row = uv_box.row()
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.finish_branch_seams_and_unwrap", text="Finish Seaming → Unwrap", icon='CHECKMARK')
+        has_bake_src = (
+            obj and obj.type == 'MESH'
+            and obj.data.uv_layers.get('UV_bake_src') is not None
         )
+        if has_bake_src:
+            row2 = uv_box.row()
+            row2.alert = True
+            row2.operator("fo4.rebake_texture_to_uv", text="Rebake Texture to New UV", icon='RENDER_STILL')
+        row_fol = uv_box.row()
+        row_fol.enabled = bool(has_mesh)
+        row_fol.operator("fo4.foliage_uv_unwrap", text="Foliage UV Unwrap (leaf cards)", icon='SHADERFX')
+        row_atlas = uv_box.row()
+        row_atlas.enabled = bool(has_mesh)
+        row_atlas.operator("fo4.vegetation_atlas_uv", text="Vegetation Atlas UV (orient + pack)", icon='UV_FACESEL')
+        uv_box.separator()
+        row = uv_box.row(align=True)
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.pick_faces_for_unwrap", text="Pick Faces to Unwrap", icon='UV_FACESEL')
+        row.operator("fo4.unwrap_selected_faces", text="Unwrap Selected", icon='UV_SYNC_SELECT')
+        row = uv_box.row(align=True)
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.re_unwrap_uv", text="Re-Unwrap UV", icon='UV_SYNC_SELECT')
+        row.operator("fo4.optimize_uvs", text="Pack Islands", icon='UV_FACESEL')
+        row = uv_box.row()
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.open_uv_editing", text="Edit UV Map", icon='UV_ISLANDSEL')
+        uv_box.operator("fo4.ask_mossy_uv_advice", text="Ask Mossy for Advice", icon='LIGHT_HEMI')
+        uv_box.separator()
+        uv_box.label(text="External UV Tools (optional):", icon='FORWARD')
+        row = uv_box.row(align=True)
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.open_in_unwrap3d", text="Open in Unwrap3D", icon='UV_DATA')
+        row.operator("fo4.reimport_from_unwrap3d", text="Reimport", icon='IMPORT')
+        row = uv_box.row(align=True)
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.open_in_packerio", text="Open in Packer-IO", icon='UV_DATA')
+        row.operator("fo4.reimport_from_packerio", text="Reimport", icon='IMPORT')
+        uv_box.separator()
+        uv_box.label(text="Wrap a Photo onto the Mesh:", icon='FORWARD')
+        row = uv_box.row(align=True)
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.wrap_image_onto_mesh", text="Wrap Image onto Mesh", icon='IMAGE_DATA')
+        row.operator("fo4.retouch_wrapped_texture", text="Retouch Texture", icon='BRUSH_DATA')
+
+        box = layout.box()
+        box.label(text="Texture & Material Setup", icon='TEXTURE')
+        row = box.row(align=True)
+        row.enabled = bool(has_mesh)
+        row.operator("fo4.setup_textures", text="Setup FO4 Material", icon='MATERIAL')
+        op_hd = row.operator("fo4.smart_material_setup", text="HD / Folder / Veg Setup", icon='LIGHT_SUN')
+        if op_hd is not None:
+            op_hd.setup_mode = 'HD_4K'
         hd_hint = box.column(align=True)
         hd_hint.scale_y = 0.7
-        hd_hint.label(text="4K: use BC3/BC7 diffuse, BC5 normal, BC1 specular/glow.", icon='INFO')
-        hd_hint.label(text="Glow: install _g.dds, then raise Emission Strength.", icon='DOT')
+        hd_hint.label(text="Use 5. Materials → Smart Material Setup for HD 4K, Glow, Foliage & Folder.", icon='INFO')
 
         install_box = box.box()
         install_box.label(text="Install Texture", icon='FILE_IMAGE')
@@ -1440,67 +1291,36 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
                     has_tex = True
                     break
 
-        # AI Upscaling (Real-ESRGAN)
-        ai_box = layout.box()
-        ai_box.label(text="AI Upscaling (Real-ESRGAN)", icon='RENDER_RESULT')
+        # Unified AI Texture Upscale & Enhance (replaces 3 overlapping Real-ESRGAN / KREA / Enhance boxes)
+        enh_box = layout.box()
+        enh_box.label(text="AI Texture Upscale & Enhance", icon='RENDER_RESULT')
         if realesrgan_helpers:
             esrgan_available, esrgan_status = realesrgan_helpers.RealESRGANHelpers.get_install_status()
         else:
             esrgan_available, esrgan_status = False, "Not available"
         if esrgan_available:
-            ai_box.label(text=f"Status: {esrgan_status}", icon='CHECKMARK')
+            enh_box.label(text=f"Status: {esrgan_status}", icon='CHECKMARK')
         else:
-            ai_box.label(text="Status: Not Installed (plain resize only)", icon='ERROR')
-            ai_box.label(text="→ Install from Setup & Status panel", icon='INFO')
-        ai_box.operator("fo4.check_realesrgan_installation", text="Check Status", icon='SYSTEM')
-        if has_mesh and not has_tex:
-            ai_box.label(text="The active object has no textures", icon='INFO')
-        row = ai_box.row(align=True)
-        row.enabled = has_tex
-        op = row.operator("fo4.upscale_texture", text="Upscale Texture on Object", icon='FULLSCREEN_ENTER')
-        op.source = 'OBJECT'
-        row2 = ai_box.row(align=True)
-        row2.enabled = has_tex
-        row2.operator("fo4.upscale_object_textures", text="Upscale All Object Textures", icon='OBJECT_DATA')
-        frow = ai_box.row(align=True)
-        frow.enabled = bool(esrgan_available)
-        op = frow.operator("fo4.upscale_texture", text="From File...", icon='FILEBROWSER')
-        op.source = 'FILE'
-
-        # KREA AI Legacy upscaling - own self-contained upscaler, no subscription
-        krea_box = layout.box()
-        krea_box.label(text="KREA AI Legacy Upscale", icon='SHADERFX')
-        if esrgan_available:
-            krea_box.label(text=f"Engine: {esrgan_status}", icon='CHECKMARK')
-        else:
-            krea_box.label(text="Engine: PIL fallback (install Real-ESRGAN above for best quality)", icon='INFO')
-        krow = krea_box.row(align=True)
-        sub = krow.row(align=True)
-        sub.enabled = has_tex
-        op = sub.operator("fo4.upscale_krea_legacy", text="Upscale Texture on Object", icon='FULLSCREEN_ENTER')
-        op.source = 'OBJECT'
-        op = krow.operator("fo4.upscale_krea_legacy", text="", icon='FILEBROWSER')
-        op.source = 'FILE'
-
-        # ── Enhance Texture (detail + finish) ────────────────────────────────
-        enh_box = layout.box()
-        enh_box.label(text="Enhance Texture: Detail + Finish", icon='OUTLINER_OB_IMAGE')
+            enh_box.label(text="Status: Plain resize / Lanczos fallback (install Real-ESRGAN in Setup)", icon='INFO')
         enh_col = enh_box.column(align=True)
         enh_col.scale_y = 0.75
-        enh_col.label(text="AI upscale, then from that detail:", icon='DOT')
-        enh_col.label(text="normal map laid over your existing one,", icon='DOT')
-        enh_col.label(text="specular map: red = shine, green = gloss.", icon='DOT')
-        enh_col.label(text="Gloss ranges measured from vanilla _s maps.", icon='INFO')
+        enh_col.label(text="Modes inside: Enhance + Normal & Specular, or AI Upscale Only (2x/4x).", icon='DOT')
+        if has_mesh and not has_tex:
+            enh_box.label(text="The active object has no textures yet.", icon='INFO')
         erow = enh_box.row(align=True)
         sub = erow.row(align=True)
         sub.enabled = has_tex
-        op = sub.operator("fo4.enhance_texture_1k", text="Enhance Texture on Object", icon='FULLSCREEN_ENTER')
-        op.source = 'OBJECT'
-        op = erow.operator("fo4.enhance_texture_1k", text="", icon='FILEBROWSER')
-        op.source = 'FILE'
-        enh_box.operator("fo4.batch_enhance_1k_textures",
-                         text="Batch Enhance Folder",
-                         icon='FILE_FOLDER')
+        op = sub.operator("fo4.enhance_texture_1k", text="Upscale / Enhance on Object", icon='FULLSCREEN_ENTER')
+        if op is not None:
+            op.source = 'OBJECT'
+        op = erow.operator("fo4.enhance_texture_1k", text="File...", icon='FILEBROWSER')
+        if op is not None:
+            op.source = 'FILE'
+        erow2 = enh_box.row(align=True)
+        sub2 = erow2.row(align=True)
+        sub2.enabled = has_tex
+        sub2.operator("fo4.upscale_object_textures", text="Upscale All on Object", icon='OBJECT_DATA')
+        erow2.operator("fo4.batch_enhance_1k_textures", text="Batch Folder", icon='FILE_FOLDER')
 
         # BGSM Material Files
         bgsm_box = layout.box()
