@@ -15,11 +15,11 @@ stages 1–9 in order and skip the stages your asset does not need. Use
 | 4. UV & Textures | **Setup FO4 Textures**, **AI Upscale / Enhance Texture** |
 | 5. Materials & Effects | **Smart Material Setup (Std / HD / Veg / Folder)** |
 | 6. Collision | **Generate Collision**, **Set Collision Type**, **Validate Physics Settings** |
-| 7. Wind, Rig & Animation | **Prepare Wind (auto)** |
+| 7. Wind, Rig & Animation | **Prepare Wind (Inspector Auto / All Modes)** |
 | 8. LOD | **Generate FO4 LOD Meshes** |
 | 9. Export & Package | **Check Before Export**, **Export to Fallout 4 (NIF)** |
 | 10. Game Data (Plugin, NPC, Quest, World) | ESP Generator > Generate ESP. Open the other panels for NPCs, quests, cells and settlements. |
-| Setup, Tools & Help | Setup & Status > Environment Check and Install PyNifly (NIF import/export). |
+| Setup, Tools & Help | Setup & Status > Run Environment Self-Test and Install PyNifly (NIF import/export). |
 
 ### What the main tools do
 
@@ -44,7 +44,7 @@ stages 1–9 in order and skip the stages your asset does not need. Use
   (Openings / Caves)**, **Multi-Piece Convex (Furniture / Foliage)**,
   **Compound Hulls (Parts)** and **From Lowest LOD**. For batch work, enable
   **Apply to Selected Meshes** in **Advanced Options**.
-- **Prepare Wind (auto)** keeps a solid 3D plant's base still and increases
+- **Prepare Wind (Inspector Auto / All Modes)** keeps a solid 3D plant's base still and increases
   sway toward its tip. On a solid body with cards, the body stays still
   and the cards flutter. Cards-only plants use leaf-card wind.
 - **Generate FO4 LOD Meshes** makes distance meshes. Use **Merge Selected
@@ -90,7 +90,7 @@ the NIF export and validation buttons.
   into Blender's Python. Run once after first install.
 - **Install PyNifly (NIF import/export)** — downloads and installs the PyNifly NIF
   exporter. Required for NIF export on Blender 4.x/5.x.
-- **Environment Check** — verifies all tools and reports status.
+- **Run Environment Self-Test** — verifies all tools and reports status.
   Green ✓ = ready. Red ✗ = needs action.
 - **Restart Blender** — restarts Blender so an installed add-on update takes
   effect (relaunches the same .blend file). This quits Blender, it does
@@ -225,12 +225,12 @@ PyTorch required. Set PyTorch path in Settings if not auto-detected.
 
 **Wind setup**
 
-- Use **7. Wind, Rig & Animation > Prepare Wind (auto)** for plant wind.
+- Use **7. Wind, Rig & Animation > Prepare Wind (Inspector Auto / All Modes)** for plant wind.
 - In **Animation Helpers**, **Smart Wind Setup (Auto-Detect)** chooses a
   wind setup for the active object. **Vegetation Wind (Vertex Groups)**
   applies plant wind without an armature. The adjacent weight-paint icon
   runs **Generate Wind Weights**. Zero weight anchors a vertex.
-- For an armature action, use **Wind Bone Animation**.
+- For an armature action, use **Prepare Wind (Inspector Auto / All Modes) > Wind Bone Animation (Preview / Creature)**.
 
 **Skeleton:**
 - **Import FO4 Skeleton** — loads fo4_skeleton.nif into the scene for NPC rigging.
@@ -1227,7 +1227,7 @@ authoring).
 3. For cutouts, apply a leaf alpha texture. Choose **Vegetation (Alpha Clip +
    Two-Sided)** in stage 5's **Smart Material Setup**.
 4. If needed, create collision under **6. Collision > Generate Collision**.
-5. Select the plant and use **7. Wind, Rig & Animation > Prepare Wind (auto)**.
+5. Select the plant and use **7. Wind, Rig & Animation > Prepare Wind (Inspector Auto / All Modes)**.
 6. Use **8. LOD > Generate FO4 LOD Meshes** for distance meshes.
 7. Use **9. Export & Package > Export to Fallout 4 (NIF)** and choose
    **Vegetation NIF (No New Collision)**.
@@ -1262,7 +1262,7 @@ authoring).
 
 ### F. First mod from scratch
 
-1. Open **Setup, Tools & Help > Setup & Status**. Run **Environment Check**
+1. Open **Setup, Tools & Help > Setup & Status**. Run **Run Environment Self-Test**
    and install PyNifly if needed. Set any tool paths under **External Tools**.
 2. Set your game and output paths in **1. Get a Mesh > Game Assets & Library**.
    Model or import a mesh.

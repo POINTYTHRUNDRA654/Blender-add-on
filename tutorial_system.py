@@ -91,7 +91,7 @@ def create_layout_tutorial():
               "For plants, a solid 3D base stays still and sway builds toward the tip. On a solid body with cards, "
               "the body stays still and the cards flutter. Cards-only plants use leaf-card wind. "
               "For a rigged asset, use “Animation Helpers” > “Setup FO4 Armature”.",
-              button="Prepare Wind (auto)"),
+              button="Prepare Wind (Inspector Auto / All Modes)"),
         _step("Make distance meshes", 8,
               "Choose one LOD set per selected mesh, or turn on “Merge Selected Into One Model” for pieces of one asset. "
               "Choose “Original Textures, Shrunk (like vanilla)”, “One Baked Texture”, or “Tree: Trunk + Leaf Cards (like vanilla)”. "
@@ -107,7 +107,7 @@ def create_layout_tutorial():
               "ESP Generator"),
         _step("Extra: tools and help", 11,
               "Check your local tools. Open “Fallout 4 Tutorial” and click “Show Help” if you get stuck.",
-              "Setup & Status", "Environment Check"),
+              "Setup & Status", "Run Environment Self-Test"),
     ]
     return Tutorial("5.7 Workflow", "Follow the numbered sidebar from import to export", steps)
 
@@ -146,8 +146,8 @@ def create_animation_tutorial():
         _step("Set up the armature", 7, "For a rig, paint vertex weights for each bone in Weight Paint mode.",
               "Animation Helpers", "Setup FO4 Armature"),
         _step("Prepare wind", 7, "For vegetation, set up wind weights automatically from the mesh shape. "
-              "For an armature sway action use “Animation Helpers” > “Wind Bone Animation”.",
-              button="Prepare Wind (auto)"),
+              "For an armature sway action use “Prepare Wind (Inspector Auto / All Modes)” > “Wind Bone Animation (Preview / Creature)”.",
+              button="Prepare Wind (Inspector Auto / All Modes)"),
         _step("Create and check animation", 7,
               "Create keyframes in Blender's Animation workspace, then check for common issues.",
               "Animation Helpers", "Validate Animation"),
@@ -207,7 +207,7 @@ def create_troubleshooting_tutorial():
               "Look for recent errors under Notifications in “Fallout 4 Tutorial”. "
               "For an unfamiliar mesh, use “Save Case Report” to save a file for a bug report.", button="Inspect Mesh"),
         _step("Find and fix mesh issues", 3,
-              "Use “Validate Mesh” and “Analyze Quality” to check geometry and the 65,535-vertex limit. "
+              "Use “Validate Mesh” and “Analyze Mesh Quality” to check geometry and the 65,535-vertex limit. "
               "Try “Auto-Fix Common Issues” for scale, normals, loose geometry and UVs. "
               "Use “Reduce / Decimate (Smart)” if the mesh is too dense.", "Mesh Helpers"),
         _step("Run the export check", 9, "Review the remaining warnings.", button="Check Before Export"),
@@ -231,7 +231,7 @@ def create_vegetation_tutorial():
               "Vegetation & Landscaping"),
         _step("Add plant wind", 7,
               "A solid plant sways at the tip. On a mixed plant the solid body stays still and the cards flutter.",
-              button="Prepare Wind (auto)"),
+              button="Prepare Wind (Inspector Auto / All Modes)"),
         _step("Make distance meshes", 8, "Choose the LOD levels needed for your asset.", button="Generate FO4 LOD Meshes"),
         _step("Export the plant", 9, "Choose “Vegetation NIF (No New Collision)”.", button="Export to Fallout 4 (NIF)"),
     ]

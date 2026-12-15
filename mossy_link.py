@@ -95,7 +95,7 @@ _FO4_SYSTEM_CONTEXT = (
 
     "ALL PANELS IN THE N-PANEL (in order):\n"
     "1. Fallout 4 Tutorial (Main) — Full FO4 Pipeline, Prepare External Mesh, Export Static Mesh, Validate\n"
-    "2. Setup & Status — Install Core Dependencies, Auto-Install PyNifly, Environment Check, Reload Add-on\n"
+    "2. Setup & Status — Install Core Dependencies, Auto-Install PyNifly, Run Environment Self-Test, Reload Add-on\n"
     "3. Mesh Helpers — Prepare, Validate, Auto-Fix, Decimate, Merge by Distance, Smooth Normals,\n"
     "   Generate Collision Mesh (UCX_), Generate LOD Chain (LOD0-3), Thicken Flat Planes\n"
     "4. Texture Helpers — Auto-Load Textures, Convert to DDS, Set Texture Path, Auto-Setup Material\n"

@@ -58,11 +58,11 @@ _SETUP_STEPS = [
     ('PACKAGE', "Set up the tools you need", [
         "Press N in the 3D Viewport and open the Fallout 4 tab.",
         "Open “Setup, Tools & Help” > “Setup & Status”.",
-        "Run “Environment Check” to see what is missing.",
+        "Run “Run Environment Self-Test” to see what is missing.",
         "Under Install Tools, use “Install Core Python Dependencies” if prompted.",
         "Use “Install PyNifly (NIF import/export)” for NIF files on Blender 4.x and 5.x.",
         "On Blender 3.x, use “Install Niftools (Blender 3.x only)” if needed.",
-        "After installing, save your work, click “Restart Blender” and run “Environment Check” again.",
+        "After installing, save your work, click “Restart Blender” and run “Run Environment Self-Test” again.",
     ]),
     ('PLAY', "Start the 5.7 workflow", [
         "You can read the stages here or follow them alongside your mesh.",
