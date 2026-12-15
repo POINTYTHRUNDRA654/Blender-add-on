@@ -27,10 +27,11 @@ def classify_wind(obj, plant_type, axis, invert, reference_nif):
 # Highest wind of a solid 3D plant (case SOLID_3D). Was 0.51 (vanilla plant
 # median). Billy, 2026-12-15, in game on GSGlowPlant07 with the still-base ramp:
 # when the wind picks up it moves too much and the inside pokes out through
-# the outside for a moment; asked for about half. Thick modelled parts have no
-# give like a thin card, so they get half (0.255 = 65/255). Cards and mixed
-# plants keep their own values.
-SOLID_3D_WIND_MAX = .255
+# the outside for a moment; asked for about half (0.255). Second test the same
+# day: still too much, halve again. Thick modelled parts have no give like a
+# thin card, so they get a quarter (0.1275 ~ 33/255). Cards and mixed plants
+# keep their own values.
+SOLID_3D_WIND_MAX = .1275
 
 
 def geometry_weights(result, coordinates, base_anchor):
