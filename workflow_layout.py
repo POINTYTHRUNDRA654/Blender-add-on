@@ -173,7 +173,7 @@ MORE_TOOLS = {
         "fo4.copy_krea_preset", "fo4.generate_texture_stylegan2", "fo4.import_stylegan2_texture",
         "fo4.check_stylegan2_installation", "fo4.show_stylegan2_info"],
     "FO4_PT_stage_5_materials": [
-        "fo4.apply_advanced_material", "fo4.create_fo4_material_nodes", "fo4.save_bgsm_template",
+        "fo4.create_fo4_material_nodes", "fo4.save_bgsm_template",
         "fo4.setup_carnivorous_plant_materials"],
     "FO4_PT_stage_6_collision": ["fo4.apply_physics_preset"],
     "FO4_PT_stage_7_wind_anim": [
@@ -212,6 +212,10 @@ NOT_DRAWN = {
     **{k: _FRONT + ": Setup FO4 Textures / AI Upscale" for k in (
         "fo4.check_realesrgan_installation", "fo4.setup_hd_material", "fo4.upscale_krea_legacy",
         "fo4.upscale_texture")},
+    "fo4.setup_vegetation_material": _FRONT + ": Smart Material Setup",
+    "fo4.setup_glowing_plant_bgem": "a mode of Setup Glowing Plant (BGSM / BGEM)",
+    "fo4.apply_advanced_material": "a mode of Apply Material Preset",
+    "fo4.apply_glow_from_description": "a mode of Apply Glow Effect",
     **{k: _FRONT + ": Generate 3D Mesh / Image to Plane" for k in ("fo4.image_to_mesh_fo4",)},
     "fo4.create_navmesh": _FRONT + ": NavMesh (Generate / Validate / Decimate)",
     # drawn outside the Fallout 4 tab panels

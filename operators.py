@@ -16278,19 +16278,25 @@ class FO4_OT_ApplyCoreMaterialProfile(Operator):
 class FO4_OT_ApplyMaterialPreset(Operator):
     """Apply a Fallout 4 material preset to the selected mesh object(s).
 
-    Each preset creates a correctly structured Blender material with Diffuse,
-    Normal, Specular, and Glow texture nodes (Niftools-compatible naming),
-    pre-configured PBR values (roughness, metallic, base colour) tuned to
-    match the vanilla FO4 look.  Connect your own textures to the image nodes
-    afterwards.
-
-    The preset ID is stored as the ``fo4_material_preset`` custom property on
-    the object so export scripts can generate the corresponding ``.bgsm`` stub.
+    Supports both Standard Material Browser surface presets (creates a new FO4
+    PBR material) and Advanced BGSM shader-flag presets (configures translucency,
+    parallax, glow, environment mapping, or wetness on existing materials).
     """
     bl_idname = "fo4.apply_material_preset"
     bl_label  = "Apply Material Preset"
     bl_options = {'REGISTER', 'UNDO'}
 
+    preset_mode: bpy.props.EnumProperty(
+        name="Preset Type",
+        description="Apply a standard surface preset (new material) or advanced BGSM flags (existing material)",
+        items=[
+            ('STANDARD', "Standard Surface Preset (New Material)",
+             "Create a new FO4 PBR material with Diffuse/Normal/Specular/Glow nodes"),
+            ('ADVANCED_BGSM', "Advanced BGSM Flags (Existing Material)",
+             "Apply advanced FO4 BGSM shader flags to existing material slot(s)"),
+        ],
+        default='STANDARD',
+    )
     preset: bpy.props.EnumProperty(
         name="Preset",
         description="Material surface type to apply",
@@ -16302,8 +16308,50 @@ class FO4_OT_ApplyMaterialPreset(Operator):
         description="Apply to every selected mesh, not just the active object",
         default=True,
     )
+    advanced_preset: bpy.props.EnumProperty(
+        name="Advanced BGSM Preset",
+        description="Advanced FO4 BGSM shader-flag preset to apply to existing materials",
+        items=[
+            ('PLANT_LEAF', "Plant Leaf (Translucent)",
+             "Translucent leaf material with back-lighting and foliage shader"),
+            ('PLANT_FLESH', "Plant Flesh (Trap Interior)",
+             "Wet, fleshy organic surface with translucency and wetness controls"),
+            ('PLANT_BARK', "Plant Bark (Parallax)",
+             "Rough bark / woody stem material with parallax occlusion depth"),
+            ('GLOW_ORGANIC', "Glow Organic (Bioluminescent)",
+             "Bioluminescent organic material using _g.dds glow mask"),
+            ('ENVIRONMENT_MAPPED', "Environment Mapped (Reflective)",
+             "Shiny surface with cube-map environment reflections"),
+            ('WEATHERED_METAL', "Weathered Metal (Wet/Corroded)",
+             "Corroded metal with wetness and screen-space reflections"),
+            ('SKIN_TINT', "Skin / Face Material",
+             "NPC skin material with tint support and face shader flags"),
+        ],
+        default='PLANT_LEAF',
+    )
+    all_materials: BoolProperty(
+        name="Apply to All Materials",
+        description="For Advanced BGSM: apply to every material slot on the active object",
+        default=True,
+    )
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "preset_mode")
+        if self.preset_mode == 'ADVANCED_BGSM':
+            layout.prop(self, "advanced_preset")
+            layout.prop(self, "all_materials")
+        else:
+            layout.prop(self, "preset")
+            layout.prop(self, "apply_all_selected")
 
     def execute(self, context):
+        if self.preset_mode == 'ADVANCED_BGSM':
+            return bpy.ops.fo4.apply_advanced_material(
+                'EXEC_DEFAULT',
+                preset=self.advanced_preset,
+                all_materials=self.all_materials,
+            )
         if not fo4_material_browser:
             self.report({'ERROR'}, "fo4_material_browser module not available")
             return {'CANCELLED'}
@@ -18531,20 +18579,27 @@ class FO4_OT_ImportBGSM(Operator):
 # ---------------------------------------------------------------------------
 
 class FO4_OT_SetupGlowingPlantMaterial(Operator):
-    """Set up a Fallout 4 glowing plant BGSM material.
+    """Set up a Fallout 4 glowing plant material (BGSM surface glow or BGEM additive bloom halo).
 
-    Applies the GLOW_PLANT_BGSM preset (alpha-clip + two-sided), sets the
-    emittance colour and multiplier, enables the glow-map flag, and optionally
-    marks the material for External Emittance so the Creation Kit can link its
-    glow intensity to time-of-day or weather conditions.
-
-    To get per-vein colour variation install a full-colour RGB _g.dds glow map
-    and use the 'Multi-Color Glow Map' variant (GLOW_PLANT_MULTICOLOR preset).
+    In BGSM mode, applies the GLOW_PLANT_BGSM (or GLOW_PLANT_MULTICOLOR) preset
+    with emittance colour, multiplier, and optional External Emittance.
+    In BGEM mode, applies the additive-blend GLOW_PLANT_BGEM bloom halo preset.
     """
     bl_idname = "fo4.setup_glowing_plant_material"
-    bl_label = "Setup Glowing Plant (BGSM)"
+    bl_label = "Setup Glowing Plant (BGSM / BGEM)"
     bl_options = {'REGISTER', 'UNDO'}
 
+    shader_mode: EnumProperty(
+        name="Material Type",
+        description="Choose standard BGSM plant glow surface or BGEM additive bloom halo",
+        items=[
+            ('BGSM', "Surface Glow (BGSM)",
+             "Standard glowing plant BGSM material with glow map & emittance flags"),
+            ('BGEM', "Bloom Halo (BGEM Additive)",
+             "Additive-blend BGEM bloom halo shell around a glowing plant"),
+        ],
+        default='BGSM',
+    )
     glow_color: FloatProperty(
         name="Glow R",
         description="Red channel of the emittance colour",
@@ -18585,6 +18640,31 @@ class FO4_OT_SetupGlowingPlantMaterial(Operator):
                     "in its own colour",
         default=False,
     )
+    bloom_color: FloatProperty(
+        name="Bloom R",
+        description="Red channel of the BGEM bloom / base colour",
+        min=0.0, max=1.0,
+        default=0.1,
+    )
+    bloom_color_g: FloatProperty(
+        name="Bloom G",
+        description="Green channel of the BGEM bloom / base colour",
+        min=0.0, max=1.0,
+        default=0.9,
+    )
+    bloom_color_b: FloatProperty(
+        name="Bloom B",
+        description="Blue channel of the BGEM bloom / base colour",
+        min=0.0, max=1.0,
+        default=0.2,
+    )
+    emission_strength: FloatProperty(
+        name="Emission Strength",
+        description="BGEM bloom brightness – higher = larger apparent halo radius",
+        min=0.0,
+        soft_max=20.0,
+        default=4.0,
+    )
 
     @classmethod
     def poll(cls, context):
@@ -18592,6 +18672,14 @@ class FO4_OT_SetupGlowingPlantMaterial(Operator):
         return obj is not None and obj.type == 'MESH'
 
     def execute(self, context):
+        if self.shader_mode == 'BGEM':
+            return bpy.ops.fo4.setup_glowing_plant_bgem(
+                'EXEC_DEFAULT',
+                bloom_color=self.bloom_color,
+                bloom_color_g=self.bloom_color_g,
+                bloom_color_b=self.bloom_color_b,
+                emission_strength=self.emission_strength,
+            )
         if not fo4_material_browser:
             self.report({'ERROR'}, "fo4_material_browser module not available")
             return {'CANCELLED'}
@@ -18644,6 +18732,20 @@ class FO4_OT_SetupGlowingPlantMaterial(Operator):
 
     def draw(self, context):
         layout = self.layout
+        layout.prop(self, "shader_mode")
+        if self.shader_mode == 'BGEM':
+            layout.label(text="Bloom Colour:")
+            row = layout.row(align=True)
+            row.prop(self, "bloom_color",   text="R")
+            row.prop(self, "bloom_color_g", text="G")
+            row.prop(self, "bloom_color_b", text="B")
+            layout.prop(self, "emission_strength")
+            hint = layout.box().column(align=True)
+            hint.scale_y = 0.75
+            hint.label(text="Place this BGEM mesh as a shell around the plant.", icon='INFO')
+            hint.label(text="Additive blend makes light 'bleed' into the air.", icon='DOT')
+            hint.label(text="Use a soft circular/radial gradient _d.dds.", icon='DOT')
+            return
         layout.prop(self, "multicolor_mode")
         col = layout.column(align=True)
         col.enabled = not self.multicolor_mode

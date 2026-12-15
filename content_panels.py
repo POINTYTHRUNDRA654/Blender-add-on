@@ -176,17 +176,13 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         sub.label(text="Use for: leaves, small foliage, vine leaves", icon='INFO')
         sub.label(text="3D stems/roots/trunks → use normal export path", icon='INFO')
 
-        # Material setup
+        # Material setup (consolidated into Stage 5 Smart Material Setup)
         box = layout.box()
         box.label(text="Vegetation Material (Manual)", icon='MATERIAL')
-        row = box.row()
-        row.enabled = has_mesh
-        row.operator("fo4.setup_vegetation_material",
-                     text="Setup Vegetation Material", icon='NODE_MATERIAL')
         sub = box.column(align=True)
         sub.scale_y = 0.75
-        sub.label(text="Alpha Clip + Two-Sided (for leaves/grass)", icon='INFO')
-        sub.label(text="Requires BC3 (DXT5) diffuse texture with alpha", icon='INFO')
+        sub.label(text="Use 5. Materials → Smart Material Setup (Vegetation mode).", icon='INFO')
+        sub.label(text="Alpha Clip + Two-Sided; requires BC3/DXT5 alpha diffuse.", icon='DOT')
 
         # Export
         box = layout.box()
@@ -640,6 +636,11 @@ class FO4_PT_MaterialBrowserPanel(_FO4SubPanel):
                               text="Apply to Selection", icon='CHECKMARK')
         op.preset      = getattr(scene, "fo4_mat_preset", "RUSTY_METAL")
         op.apply_all_selected = getattr(scene, "fo4_mat_apply_all", True)
+        adv_row = sel_box.row()
+        adv_row.operator_context = 'INVOKE_DEFAULT'
+        op_adv = adv_row.operator("fo4.apply_material_preset",
+                                  text="Advanced BGSM Flags...", icon='NODE_MATERIAL')
+        op_adv.preset_mode = 'ADVANCED_BGSM'
 
         quick_box = layout.box()
         quick_box.label(text="Core Profiles", icon='NODE_MATERIAL')

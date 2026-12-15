@@ -1299,13 +1299,8 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
         col.enabled = bool(has_mesh)
         col.operator(
             "fo4.setup_glowing_plant_material",
-            text="Setup Glowing Plant (BGSM)",
+            text="Setup Glowing Plant (BGSM / BGEM)",
             icon='LIGHT_SUN',
-        )
-        col.operator(
-            "fo4.setup_glowing_plant_bgem",
-            text="Setup Bloom Halo (BGEM Additive)",
-            icon='LIGHT_AREA',
         )
         glow_box.separator(factor=0.4)
         pulse_col = glow_box.column(align=True)
@@ -4960,9 +4955,13 @@ class FO4_PT_GlowEffectsPanel(_FO4SubPanel):
         out.prop(scene, "fo4_glow_output", text="")
         btn = box.column(align=True); btn.scale_y = 1.3
         go = btn.row(); go.enabled = bool(has_mesh)
-        go.operator("fo4.apply_glow_from_description", text="Apply Glow Effect", icon='PLAY')
+        op_glow = go.operator("fo4.apply_glow_effect", text="Apply Glow Effect", icon='PLAY')
+        if op_glow is not None:
+            op_glow.input_mode = 'DESCRIPTION'
         sub = btn.row(align=True); sub.enabled = bool(has_mesh)
-        sub.operator("fo4.apply_glow_effect",   text="Manual Settings", icon='PREFERENCES')
+        op_man = sub.operator("fo4.apply_glow_effect", text="Manual Settings", icon='PREFERENCES')
+        if op_man is not None:
+            op_man.input_mode = 'MANUAL'
         sub.operator("fo4.bake_glow_sequence",  text="Bake _g Sequence", icon='RENDER_STILL')
 
 

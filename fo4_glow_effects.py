@@ -887,13 +887,25 @@ class FO4_OT_SetGlowPreset(bpy.types.Operator):
 class FO4_OT_ApplyGlowEffect(bpy.types.Operator):
     """Apply animated glow / spore effects to the active mesh.
 
-    Sets up emission shader, sync light, optional particle system
-    and Papyrus script — all driven by animated drivers.
+    Supports both Manual Settings (choose one effect type and parameters) and
+    From Description Text (parse the Glow panel description field and apply all
+    matching effects).
     """
     bl_idname  = "fo4.apply_glow_effect"
     bl_label   = "Apply Glow Effect"
     bl_options = {'REGISTER', 'UNDO'}
 
+    input_mode: bpy.props.EnumProperty(
+        name="Input Mode",
+        description="Apply using manual settings below or parse the panel's Description text",
+        items=[
+            ('MANUAL', "Manual Settings",
+             "Apply one chosen glow/spore effect with the explicit settings below"),
+            ('DESCRIPTION', "From Description Text",
+             "Parse the Glow panel Description field and apply all matching effects"),
+        ],
+        default='MANUAL',
+    )
     effect_type: bpy.props.EnumProperty(
         name="Effect Type",
         items=GLOW_EFFECT_ITEMS,
@@ -931,7 +943,23 @@ class FO4_OT_ApplyGlowEffect(bpy.types.Operator):
     # picker lives on the scene (fo4_glow_map_image, shown in the panel
     # above both buttons) and is read from there instead.
 
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "input_mode")
+        if self.input_mode == 'DESCRIPTION':
+            layout.prop(context.scene, "fo4_glow_description", text="Description")
+            layout.label(text="Uses panel Color, Speed, Strength, Glow Map & Output.", icon='INFO')
+        else:
+            layout.prop(self, "effect_type")
+            layout.prop(self, "glow_color")
+            layout.prop(self, "speed")
+            layout.prop(self, "strength")
+            layout.prop(self, "add_light")
+            layout.prop(self, "output_dir")
+
     def execute(self, context):
+        if self.input_mode == 'DESCRIPTION':
+            return bpy.ops.fo4.apply_glow_from_description('EXEC_DEFAULT')
         obj = context.active_object
         if not obj or obj.type != 'MESH':
             self.report({'ERROR'}, "Select a mesh object first")
