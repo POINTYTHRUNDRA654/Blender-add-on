@@ -577,7 +577,53 @@ class FO4_OT_RigidSwayNif(Operator):
                     "Log. Those shapes are left exactly as they were",
         default="")
 
+    # Added 2026-12-15 (Billy: "instead of working on the mesh that's already in Blender and highlighted it wants me
+    # to go pick one"). Rigid Sway writes an animation INTO a NIF, so it still works on a NIF file - but now the
+    # selected mesh's own NIF is used: the NIF it was last exported to goes straight to a settings dialog (no file
+    # browser); a mesh imported from a NIF opens the browser already on that file. No NIF known -> browser as before.
+    source_note: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    @staticmethod
+    def _selected_mesh_nif(context):
+        import os
+        obj = context.active_object
+        if obj is None or obj.type != 'MESH':
+            return None, None
+        exported = str(obj.get("fo4_last_export_nif") or "")
+        if exported and os.path.isfile(exported):
+            return 'EXPORTED', exported
+        source = str(obj.get("fo4_source_nif") or "")
+        if source and source.lower().endswith('.nif') and os.path.isfile(source):
+            return 'SOURCE', source
+        return None, None
+
+    def draw(self, context):
+        lay = self.layout
+        if self.source_note:
+            col = lay.column(align=True)
+            for line in self.source_note.split('\n'):
+                col.label(text=line, icon='INFO')
+            lay.separator()
+        lay.prop(self, "mode")
+        lay.prop(self, "stalk_deg")
+        lay.prop(self, "leaf_deg")
+        lay.prop(self, "keep_still")
+
     def invoke(self, context, event):
+        import os
+        kind, path = self._selected_mesh_nif(context)
+        if kind == 'EXPORTED':
+            self.filepath = path
+            self.source_note = (f"Selected mesh, exported NIF: {os.path.basename(path)}\n"
+                                 "The NIF is rewritten in place; the original is kept as .before_rigid_sway")
+            return context.window_manager.invoke_props_dialog(self, width=460)
+        if kind == 'SOURCE':
+            self.filepath = path
+            self.source_note = (f"Selected mesh was imported from {os.path.basename(path)} (selected below).\n"
+                                 "If you changed it in Blender, export it first so the NIF matches.")
+        else:
+            self.source_note = ("The selected mesh has no exported NIF yet: export it first\n"
+                                 "(9. Export & Package), then this button uses it directly.")
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
