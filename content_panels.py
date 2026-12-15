@@ -96,7 +96,7 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         # Create vegetation
         box = layout.box()
         box.label(text="Create Vegetation", icon='OUTLINER_OB_FORCE_FIELD')
-        box.operator("fo4.create_vegetation_preset", text="Create Vegetation", icon='ADD')
+        box.label(text="Mesh Helpers → Create Mesh from FO4 Assets → Vegetation Preset.", icon='INFO')
 
         # Scatter vegetation
         box = layout.box()
@@ -176,25 +176,18 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         sub.label(text="Use for: leaves, small foliage, vine leaves", icon='INFO')
         sub.label(text="3D stems/roots/trunks → use normal export path", icon='INFO')
 
-        # Material setup
+        # Material setup (consolidated into Stage 5 Smart Material Setup)
         box = layout.box()
         box.label(text="Vegetation Material (Manual)", icon='MATERIAL')
-        row = box.row()
-        row.enabled = has_mesh
-        row.operator("fo4.setup_vegetation_material",
-                     text="Setup Vegetation Material", icon='NODE_MATERIAL')
         sub = box.column(align=True)
         sub.scale_y = 0.75
-        sub.label(text="Alpha Clip + Two-Sided (for leaves/grass)", icon='INFO')
-        sub.label(text="Requires BC3 (DXT5) diffuse texture with alpha", icon='INFO')
+        sub.label(text="Use 5. Materials → Smart Material Setup (Vegetation mode).", icon='INFO')
+        sub.label(text="Alpha Clip + Two-Sided; requires BC3/DXT5 alpha diffuse.", icon='DOT')
 
         # Export
         box = layout.box()
         box.label(text="Export", icon='EXPORT')
-        row = box.row()
-        row.enabled = bool(obj and obj.type == 'MESH')
-        row.operator("fo4.export_vegetation_as_nif",
-                     text="Export Vegetation NIF", icon='FILE_BLEND')
+        box.label(text="Stage 9 → Export to Fallout 4 (NIF) → Vegetation NIF.", icon='INFO')
         chk_note = box.column(align=True)
         chk_note.scale_y = 0.75
         chk_note.label(text="Check Against Game: 2. Inspect & Check / 9. Export.", icon='INFO')
@@ -320,11 +313,7 @@ class FO4_PT_NPCPanel(_FO4SubPanel):
         # so the feature was effectively unreachable for a normal user.
         box = layout.box()
         box.label(text="Build Custom Rig (Procedural)", icon='BONE_DATA')
-        col = box.column(align=True)
-        col.operator("fo4.build_carnivorous_plant_rig", text="Carnivorous Plant Skeleton")
-        col.operator("fo4.build_tentacle_rig", text="Tentacle Skeleton")
-        col.operator("fo4.build_quadruped_rig", text="Quadruped Skeleton")
-        col.operator("fo4.build_flora_rig", text="Flora Skeleton (Preview Only)")
+        box.operator("fo4.create_procedural_skeleton", icon='BONE_DATA')
         box.separator()
         box.operator("fo4.auto_rig_organic_mesh", text="Auto-Rig Selected Mesh", icon='OUTLINER_OB_ARMATURE')
 
@@ -373,7 +362,7 @@ class FO4_PT_WorldBuildingPanel(_FO4SubPanel):
         # Workshop objects
         box = layout.box()
         box.label(text="Workshop/Settlement", icon='TOOL_SETTINGS')
-        box.operator("fo4.create_workshop_object", text="Create Workshop Object", icon='ADD')
+        box.label(text="Mesh Helpers → Create Mesh from FO4 Assets → Workshop Object.", icon='INFO')
 
         # Navigation (consolidated in 10. Game Data → NavMesh)
         box = layout.box()
@@ -410,31 +399,9 @@ class FO4_PT_ItemCreationPanel(_FO4SubPanel):
     def draw(self, context):
         layout = self.layout
 
-        # Weapons
-        box = layout.box()
-        box.label(text="Weapons", icon='MOD_ARMATURE')
-        box.operator("fo4.create_weapon_item", text="Create Weapon", icon='ADD')
-
-        # Armor
-        box = layout.box()
-        box.label(text="Armor", icon='MESH_UVSPHERE')
-        box.operator("fo4.create_armor_item", text="Create Armor", icon='ADD')
-        box.operator("fo4.create_power_armor_piece", text="Create Power Armor", icon='ADD')
-
-        # Consumables
-        box = layout.box()
-        box.label(text="Consumables", icon='FORCE_LENNARDJONES')
-        box.operator("fo4.create_consumable", text="Create Consumable", icon='ADD')
-
-        # Misc items
-        box = layout.box()
-        box.label(text="Misc Items", icon='OBJECT_DATA')
-        box.operator("fo4.create_misc_item", text="Create Misc Item", icon='ADD')
-
-        # Clutter
-        box = layout.box()
-        box.label(text="Clutter/Decoration", icon='PROP_OFF')
-        box.operator("fo4.create_clutter_object", text="Create Clutter", icon='ADD')
+        layout.label(text="Find base item meshes in Mesh Helpers → Create Mesh from FO4 Assets.", icon='INFO')
+        layout.operator("fo4.create_power_armor_piece", text="Create Power Armor", icon='ADD')
+        layout.operator("fo4.create_consumable", text="Create Consumable", icon='ADD')
 
         # Info
         info_box = layout.box()
@@ -640,6 +607,11 @@ class FO4_PT_MaterialBrowserPanel(_FO4SubPanel):
                               text="Apply to Selection", icon='CHECKMARK')
         op.preset      = getattr(scene, "fo4_mat_preset", "RUSTY_METAL")
         op.apply_all_selected = getattr(scene, "fo4_mat_apply_all", True)
+        adv_row = sel_box.row()
+        adv_row.operator_context = 'INVOKE_DEFAULT'
+        op_adv = adv_row.operator("fo4.apply_material_preset",
+                                  text="Advanced BGSM Flags...", icon='NODE_MATERIAL')
+        op_adv.preset_mode = 'ADVANCED_BGSM'
 
         quick_box = layout.box()
         quick_box.label(text="Core Profiles", icon='NODE_MATERIAL')
@@ -769,7 +741,7 @@ class FO4_PT_SceneDiagnosticsPanel(_FO4SubPanel):
         btn_row.operator("fo4.run_scene_diagnostics",
                          text="Run Diagnostics", icon='VIEWZOOM')
         btn_row.operator("fo4.auto_fix_diagnostics",
-                         text="Auto-Fix", icon='TOOL_SETTINGS')
+                         text="Auto-Fix Scene Issues", icon='TOOL_SETTINGS')
         layout.operator("fo4.scan_fo4_readiness",
                         text="Scan FO4 Readiness", icon='CHECKBOX_HLT')
 

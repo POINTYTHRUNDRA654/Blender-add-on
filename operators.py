@@ -8500,7 +8500,7 @@ def _reimport_from_external_uv_tool(context, obj, tool_key, tool_label):
     exchange_path = obj.get("fo4_uv_exchange_path")
     exchange_tool = obj.get("fo4_uv_exchange_tool")
     if not exchange_path:
-        return False, f"'{obj.name}' was never sent to {tool_label} -- run 'Open in {tool_label}' first."
+        return False, f"'{obj.name}' was never sent to {tool_label} -- run 'Open in External UV Tool > {tool_label}' first."
     if exchange_tool != tool_key:
         return False, (
             f"'{obj.name}' was last sent to a different external tool "
@@ -8508,7 +8508,7 @@ def _reimport_from_external_uv_tool(context, obj, tool_key, tool_label):
             f"'Open in {tool_label}' first so the paths match."
         )
     if not os.path.isfile(exchange_path):
-        return False, f"Exchange file not found: {exchange_path} -- run 'Open in {tool_label}' again."
+        return False, f"Exchange file not found: {exchange_path} -- run 'Open in External UV Tool > {tool_label}' again."
 
     prev_materials = list(obj.data.materials)
     prev_mesh_name = obj.data.name
@@ -8586,8 +8586,8 @@ class FO4_OT_OpenInUnwrap3D(Operator):
 
         msg = (
             f"Opened in Ultimate Unwrap3D: {fbx_path}. Edit UVs, then File > "
-            f"Export back over the same file, then run 'Reimport from "
-            f"Ultimate Unwrap3D'."
+            f"Export back over the same file, then choose "
+            f"'Reimport UVs from External Tool → Ultimate Unwrap3D'."
         )
         self.report({'INFO'}, msg)
         _notify(msg, 'INFO')
@@ -8624,7 +8624,7 @@ class FO4_OT_OpenInPackerIO(Operator):
 
     Exported with the same FBX axis convention already used elsewhere in
     this add-on's pipeline (-Z forward, Y up). After packing in Packer-IO,
-    export back over the SAME file path, then run 'Reimport from Packer-IO'
+    export back over the SAME file path, then choose 'Reimport UVs from External Tool → Packer-IO'
     back in Blender.
 
     Note: 3d-io also publish a free official Blender extension
@@ -8662,7 +8662,7 @@ class FO4_OT_OpenInPackerIO(Operator):
 
         msg = (
             f"Opened in Packer-IO: {fbx_path}. Pack UVs, export back over "
-            f"the same file, then run 'Reimport from Packer-IO'."
+            f"the same file, then choose 'Reimport UVs from External Tool → Packer-IO'."
         )
         self.report({'INFO'}, msg)
         _notify(msg, 'INFO')
@@ -11928,10 +11928,27 @@ class FO4_OT_GenerateCollisionMesh(Operator):
         description="Show batch selection and method-specific parameters",
         default=False,
     )
+    scope: EnumProperty(
+        name="Scope",
+        items=[
+            ('ACTIVE', "Active", "Use the chosen method on the active mesh"),
+            ('SELECTED', "Selected", "Use the chosen method on all selected meshes"),
+            ('BATCH', "Batch", "Use the existing batch convex hull workflow"),
+        ],
+        default='ACTIVE',
+    )
 
     def draw(self, context):
         layout = self.layout
+        layout.prop(self, "scope")
+        if self.scope == 'BATCH':
+            layout.prop(self, "use_per_object_type")
+            if not self.use_per_object_type:
+                layout.prop(self, "collision_type")
+            return
         layout.prop(self, "method")
+        if self.scope == 'SELECTED' and self.method in {'AUTO', 'CONVEX'}:
+            layout.prop(self, "use_per_object_type")
         if self.method in ('AUTO', 'CONVEX', 'EXACT_MESH', 'LOWEST_LOD'):
             layout.prop(self, "collision_type")
         if self.method == 'CONVEX':
@@ -11941,15 +11958,23 @@ class FO4_OT_GenerateCollisionMesh(Operator):
         elif self.method == 'COMPOUND':
             layout.prop(self, "num_parts")
 
-        layout.separator(factor=0.5)
-        layout.prop(self, "advanced_options", toggle=True, icon='PREFERENCES')
-        if self.advanced_options:
-            box = layout.box()
-            box.prop(self, "apply_to_selected")
-            if self.apply_to_selected and self.method in {'AUTO', 'CONVEX'}:
-                box.prop(self, "use_per_object_type")
+        if self.scope == 'ACTIVE':
+            layout.separator(factor=0.5)
+            layout.prop(self, "advanced_options", toggle=True, icon='PREFERENCES')
+            if self.advanced_options:
+                box = layout.box()
+                box.prop(self, "apply_to_selected")
+                if self.apply_to_selected and self.method in {'AUTO', 'CONVEX'}:
+                    box.prop(self, "use_per_object_type")
 
     def execute(self, context):
+        if self.scope == 'BATCH':
+            return bpy.ops.fo4.batch_generate_collision(
+                collision_type=self.collision_type,
+                use_per_object_type=self.use_per_object_type,
+            )
+
+        apply_to_selected = self.apply_to_selected or self.scope == 'SELECTED'
         selected_meshes = [o for o in context.selected_objects if o.type == 'MESH']
         obj = context.active_object
         if not obj or obj.type != 'MESH':
@@ -11959,7 +11984,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
                 self.report({'ERROR'}, "No mesh object selected")
                 return {'CANCELLED'}
 
-        if self.apply_to_selected and self.method == 'CONVEX' and selected_meshes:
+        if apply_to_selected and self.method == 'CONVEX' and selected_meshes:
             ok, (msg, warn) = _run_batch_collision_shared(
                 selected_meshes,
                 context,
@@ -11974,7 +11999,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
             _notify(msg, 'WARNING' if warn else 'INFO')
             return {'FINISHED'}
 
-        targets = selected_meshes if (self.apply_to_selected and selected_meshes) else [obj]
+        targets = selected_meshes if (apply_to_selected and selected_meshes) else [obj]
 
         if self.method == 'AUTO':
             reports = []
@@ -11982,7 +12007,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
             for target in targets:
                 context.view_layer.objects.active = target
                 collision_type = self.collision_type
-                if self.apply_to_selected and self.use_per_object_type:
+                if apply_to_selected and self.use_per_object_type:
                     collision_type = mesh_helpers.MeshHelpers.resolve_collision_type(
                         getattr(target, 'fo4_collision_type', collision_type), collision_type)
                 ok, (msg, warn) = _run_auto_collision_single(
@@ -12324,13 +12349,11 @@ class FO4_OT_CreateVegetationPreset(Operator):
                           icon='INFO')
                 sub = box.column(align=True)
                 sub.scale_y = 0.8
-                sub.label(text="Set FO4 Data Folder in any Fallout 4 panel,",
+                sub.label(text="Use Set Game Assets Folder → Fallout 4 Data in Setup.",
                           icon='DOT')
-                sub.label(text="then click Create again to import the real mesh.",
+                sub.label(text="Then click Create again to import the real mesh.",
                           icon='DOT')
                 sub.prop(context.scene, "fo4_assets_path", text="Data Folder")
-                sub.operator("fo4.set_fo4_assets_path", text="Browse…",
-                             icon='FILE_FOLDER')
         except Exception:
             pass
 
@@ -16278,19 +16301,25 @@ class FO4_OT_ApplyCoreMaterialProfile(Operator):
 class FO4_OT_ApplyMaterialPreset(Operator):
     """Apply a Fallout 4 material preset to the selected mesh object(s).
 
-    Each preset creates a correctly structured Blender material with Diffuse,
-    Normal, Specular, and Glow texture nodes (Niftools-compatible naming),
-    pre-configured PBR values (roughness, metallic, base colour) tuned to
-    match the vanilla FO4 look.  Connect your own textures to the image nodes
-    afterwards.
-
-    The preset ID is stored as the ``fo4_material_preset`` custom property on
-    the object so export scripts can generate the corresponding ``.bgsm`` stub.
+    Supports both Standard Material Browser surface presets (creates a new FO4
+    PBR material) and Advanced BGSM shader-flag presets (configures translucency,
+    parallax, glow, environment mapping, or wetness on existing materials).
     """
     bl_idname = "fo4.apply_material_preset"
     bl_label  = "Apply Material Preset"
     bl_options = {'REGISTER', 'UNDO'}
 
+    preset_mode: bpy.props.EnumProperty(
+        name="Preset Type",
+        description="Apply a standard surface preset (new material) or advanced BGSM flags (existing material)",
+        items=[
+            ('STANDARD', "Standard Surface Preset (New Material)",
+             "Create a new FO4 PBR material with Diffuse/Normal/Specular/Glow nodes"),
+            ('ADVANCED_BGSM', "Advanced BGSM Flags (Existing Material)",
+             "Apply advanced FO4 BGSM shader flags to existing material slot(s)"),
+        ],
+        default='STANDARD',
+    )
     preset: bpy.props.EnumProperty(
         name="Preset",
         description="Material surface type to apply",
@@ -16302,8 +16331,50 @@ class FO4_OT_ApplyMaterialPreset(Operator):
         description="Apply to every selected mesh, not just the active object",
         default=True,
     )
+    advanced_preset: bpy.props.EnumProperty(
+        name="Advanced BGSM Preset",
+        description="Advanced FO4 BGSM shader-flag preset to apply to existing materials",
+        items=[
+            ('PLANT_LEAF', "Plant Leaf (Translucent)",
+             "Translucent leaf material with back-lighting and foliage shader"),
+            ('PLANT_FLESH', "Plant Flesh (Trap Interior)",
+             "Wet, fleshy organic surface with translucency and wetness controls"),
+            ('PLANT_BARK', "Plant Bark (Parallax)",
+             "Rough bark / woody stem material with parallax occlusion depth"),
+            ('GLOW_ORGANIC', "Glow Organic (Bioluminescent)",
+             "Bioluminescent organic material using _g.dds glow mask"),
+            ('ENVIRONMENT_MAPPED', "Environment Mapped (Reflective)",
+             "Shiny surface with cube-map environment reflections"),
+            ('WEATHERED_METAL', "Weathered Metal (Wet/Corroded)",
+             "Corroded metal with wetness and screen-space reflections"),
+            ('SKIN_TINT', "Skin / Face Material",
+             "NPC skin material with tint support and face shader flags"),
+        ],
+        default='PLANT_LEAF',
+    )
+    all_materials: BoolProperty(
+        name="Apply to All Materials",
+        description="For Advanced BGSM: apply to every material slot on the active object",
+        default=True,
+    )
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "preset_mode")
+        if self.preset_mode == 'ADVANCED_BGSM':
+            layout.prop(self, "advanced_preset")
+            layout.prop(self, "all_materials")
+        else:
+            layout.prop(self, "preset")
+            layout.prop(self, "apply_all_selected")
 
     def execute(self, context):
+        if self.preset_mode == 'ADVANCED_BGSM':
+            return bpy.ops.fo4.apply_advanced_material(
+                'EXEC_DEFAULT',
+                preset=self.advanced_preset,
+                all_materials=self.all_materials,
+            )
         if not fo4_material_browser:
             self.report({'ERROR'}, "fo4_material_browser module not available")
             return {'CANCELLED'}
@@ -16422,7 +16493,7 @@ class FO4_OT_AutoFixDiagnostics(Operator):
     Run 'Run Scene Diagnostics' first to populate the issue list.
     """
     bl_idname = "fo4.auto_fix_diagnostics"
-    bl_label  = "Auto-Fix Issues"
+    bl_label  = "Auto-Fix Scene Issues"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
@@ -17815,6 +17886,15 @@ class FO4_OT_ExportTRIMorphs(Operator):
     bl_label  = "Export .tri Morphs"
     bl_options = {'REGISTER'}
 
+    export_mode: EnumProperty(
+        name="Mode",
+        items=[
+            ('DIRECT', "TRI Export / BodySlide Options", "Export shape keys with basis and optional BodySlide XML settings"),
+            ('PIPELINE', "TRI Export Pipeline", "Run the full TRI pipeline with standard morph settings"),
+        ],
+        default='DIRECT',
+    )
+
     filepath: StringProperty(
         name="File Path",
         description="Output .tri file path",
@@ -17846,6 +17926,10 @@ class FO4_OT_ExportTRIMorphs(Operator):
     )
 
     def execute(self, context):
+        if self.export_mode == 'PIPELINE':
+            result = bpy.ops.fo4.pipeline_tri_morphs('EXEC_DEFAULT', filepath=self.filepath)
+            return {'FINISHED'} if 'RUNNING_MODAL' in result else result
+
         if not tri_export_helpers:
             self.report({'ERROR'}, "tri_export_helpers module not available")
             return {'CANCELLED'}
@@ -17877,6 +17961,10 @@ class FO4_OT_ExportTRIMorphs(Operator):
         return {'CANCELLED'}
 
     def invoke(self, context, event):
+        if self.export_mode == 'PIPELINE':
+            result = bpy.ops.fo4.pipeline_tri_morphs('INVOKE_DEFAULT', filepath=self.filepath)
+            return {'FINISHED'} if 'RUNNING_MODAL' in result else result
+
         if not tri_export_helpers:
             self.report({'ERROR'}, "tri_export_helpers module not available")
             return {'CANCELLED'}
@@ -17913,7 +18001,7 @@ class FO4_OT_ValidateNavMesh(Operator):
     Results are printed to the System Console and reported in the status bar.
     """
     bl_idname = "fo4.validate_navmesh"
-    bl_label  = "Validate NavMesh"
+    bl_label  = "Validate NavMesh (Full CK Check)"
     bl_options = {'REGISTER'}
 
     tag_on_pass: BoolProperty(
@@ -18531,20 +18619,27 @@ class FO4_OT_ImportBGSM(Operator):
 # ---------------------------------------------------------------------------
 
 class FO4_OT_SetupGlowingPlantMaterial(Operator):
-    """Set up a Fallout 4 glowing plant BGSM material.
+    """Set up a Fallout 4 glowing plant material (BGSM surface glow or BGEM additive bloom halo).
 
-    Applies the GLOW_PLANT_BGSM preset (alpha-clip + two-sided), sets the
-    emittance colour and multiplier, enables the glow-map flag, and optionally
-    marks the material for External Emittance so the Creation Kit can link its
-    glow intensity to time-of-day or weather conditions.
-
-    To get per-vein colour variation install a full-colour RGB _g.dds glow map
-    and use the 'Multi-Color Glow Map' variant (GLOW_PLANT_MULTICOLOR preset).
+    In BGSM mode, applies the GLOW_PLANT_BGSM (or GLOW_PLANT_MULTICOLOR) preset
+    with emittance colour, multiplier, and optional External Emittance.
+    In BGEM mode, applies the additive-blend GLOW_PLANT_BGEM bloom halo preset.
     """
     bl_idname = "fo4.setup_glowing_plant_material"
-    bl_label = "Setup Glowing Plant (BGSM)"
+    bl_label = "Setup Glowing Plant (BGSM / BGEM)"
     bl_options = {'REGISTER', 'UNDO'}
 
+    shader_mode: EnumProperty(
+        name="Material Type",
+        description="Choose standard BGSM plant glow surface or BGEM additive bloom halo",
+        items=[
+            ('BGSM', "Surface Glow (BGSM)",
+             "Standard glowing plant BGSM material with glow map & emittance flags"),
+            ('BGEM', "Bloom Halo (BGEM Additive)",
+             "Additive-blend BGEM bloom halo shell around a glowing plant"),
+        ],
+        default='BGSM',
+    )
     glow_color: FloatProperty(
         name="Glow R",
         description="Red channel of the emittance colour",
@@ -18585,6 +18680,31 @@ class FO4_OT_SetupGlowingPlantMaterial(Operator):
                     "in its own colour",
         default=False,
     )
+    bloom_color: FloatProperty(
+        name="Bloom R",
+        description="Red channel of the BGEM bloom / base colour",
+        min=0.0, max=1.0,
+        default=0.1,
+    )
+    bloom_color_g: FloatProperty(
+        name="Bloom G",
+        description="Green channel of the BGEM bloom / base colour",
+        min=0.0, max=1.0,
+        default=0.9,
+    )
+    bloom_color_b: FloatProperty(
+        name="Bloom B",
+        description="Blue channel of the BGEM bloom / base colour",
+        min=0.0, max=1.0,
+        default=0.2,
+    )
+    emission_strength: FloatProperty(
+        name="Emission Strength",
+        description="BGEM bloom brightness – higher = larger apparent halo radius",
+        min=0.0,
+        soft_max=20.0,
+        default=4.0,
+    )
 
     @classmethod
     def poll(cls, context):
@@ -18592,6 +18712,14 @@ class FO4_OT_SetupGlowingPlantMaterial(Operator):
         return obj is not None and obj.type == 'MESH'
 
     def execute(self, context):
+        if self.shader_mode == 'BGEM':
+            return bpy.ops.fo4.setup_glowing_plant_bgem(
+                'EXEC_DEFAULT',
+                bloom_color=self.bloom_color,
+                bloom_color_g=self.bloom_color_g,
+                bloom_color_b=self.bloom_color_b,
+                emission_strength=self.emission_strength,
+            )
         if not fo4_material_browser:
             self.report({'ERROR'}, "fo4_material_browser module not available")
             return {'CANCELLED'}
@@ -18644,6 +18772,20 @@ class FO4_OT_SetupGlowingPlantMaterial(Operator):
 
     def draw(self, context):
         layout = self.layout
+        layout.prop(self, "shader_mode")
+        if self.shader_mode == 'BGEM':
+            layout.label(text="Bloom Colour:")
+            row = layout.row(align=True)
+            row.prop(self, "bloom_color",   text="R")
+            row.prop(self, "bloom_color_g", text="G")
+            row.prop(self, "bloom_color_b", text="B")
+            layout.prop(self, "emission_strength")
+            hint = layout.box().column(align=True)
+            hint.scale_y = 0.75
+            hint.label(text="Place this BGEM mesh as a shell around the plant.", icon='INFO')
+            hint.label(text="Additive blend makes light 'bleed' into the air.", icon='DOT')
+            hint.label(text="Use a soft circular/radial gradient _d.dds.", icon='DOT')
+            return
         layout.prop(self, "multicolor_mode")
         col = layout.column(align=True)
         col.enabled = not self.multicolor_mode

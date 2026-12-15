@@ -227,6 +227,7 @@ asset_library = _try_import("asset_library")
 
 # One-click FO4 pipeline operators (static mesh, weapon, flora, navmesh, TRI morphs, textures, full mod)
 fo4_pipeline = _try_import("fo4_pipeline")
+workflow_mode_operators = _try_import("workflow_mode_operators")
 
 # CK cell round-trip pipeline (import cell NIFs → edit in Blender → export back to CK)
 fo4_ck_cell = _try_import("fo4_ck_cell")
@@ -329,6 +330,7 @@ _PHASE1_MODULES = list(filter(_filter, [
     navmesh_helpers,
     animation_helpers,
     fo4_pipeline,
+    workflow_mode_operators,
     fo4_lod_generator,
     fo4_uv_tools,
     fo4_seam_tools,

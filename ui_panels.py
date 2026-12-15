@@ -713,7 +713,6 @@ def _draw_game_path_box(layout, context):
         root_row.prop(scene, "fo4_assets_path", text="Data")
     else:
         root_row.label(text="(open Preferences to set path)", icon='INFO')
-    root_row.operator("fo4.set_fo4_assets_path", text="", icon='FILE_FOLDER')
 
     # ── Individual sub-path rows ──────────────────────────────────────────────
     sub_box = box.box()
@@ -900,10 +899,8 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         preset_box = layout.box()
         preset_box.label(text="Smart Presets", icon='PRESET')
         preset_box.label(text="Load FO4 game mesh as a starting point:", icon='INFO')
-        row = preset_box.row(align=True)
-        row.operator("fo4.create_weapon_preset", text="Weapon", icon='MOUSE_LMB')
-        row.operator("fo4.create_armor_preset", text="Armor", icon='MATCLOTH')
-        row.operator("fo4.create_prop_preset", text="Prop", icon='OBJECT_DATAMODE')
+        preset_box.operator_menu_enum("fo4.create_mesh_from_game_assets", "asset_type",
+                                      text="Create Mesh from FO4 Assets", icon='ADD')
 
     @staticmethod
     def _draw_asset_paths_box(layout, has_mesh, scene, context):
@@ -1185,8 +1182,7 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
         row.operator("fo4.unwrap_selected_faces", text="Unwrap Selected", icon='UV_SYNC_SELECT')
         row = uv_box.row(align=True)
         row.enabled = bool(has_mesh)
-        row.operator("fo4.re_unwrap_uv", text="Re-Unwrap UV", icon='UV_SYNC_SELECT')
-        row.operator("fo4.optimize_uvs", text="Pack Islands", icon='UV_FACESEL')
+        row.operator_menu_enum("fo4.unwrap_or_pack_uvs", "action", text="Re-Unwrap / Pack UVs", icon='UV_SYNC_SELECT')
         row = uv_box.row()
         row.enabled = bool(has_mesh)
         row.operator("fo4.open_uv_editing", text="Edit UV Map", icon='UV_ISLANDSEL')
@@ -1195,12 +1191,11 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
         uv_box.label(text="External UV Tools (optional):", icon='FORWARD')
         row = uv_box.row(align=True)
         row.enabled = bool(has_mesh)
-        row.operator("fo4.open_in_unwrap3d", text="Open in Unwrap3D", icon='UV_DATA')
-        row.operator("fo4.reimport_from_unwrap3d", text="Reimport", icon='IMPORT')
-        row = uv_box.row(align=True)
+        row.operator_menu_enum("fo4.open_external_uv_tool", "tool", text="Open in External UV Tool", icon='UV_DATA')
+        row = uv_box.row()
         row.enabled = bool(has_mesh)
-        row.operator("fo4.open_in_packerio", text="Open in Packer-IO", icon='UV_DATA')
-        row.operator("fo4.reimport_from_packerio", text="Reimport", icon='IMPORT')
+        row.operator_menu_enum("fo4.reimport_external_uvs", "source",
+                               text="Reimport UVs from External Tool", icon='IMPORT')
         uv_box.separator()
         uv_box.label(text="Wrap a Photo onto the Mesh:", icon='FORWARD')
         row = uv_box.row(align=True)
@@ -1299,13 +1294,8 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
         col.enabled = bool(has_mesh)
         col.operator(
             "fo4.setup_glowing_plant_material",
-            text="Setup Glowing Plant (BGSM)",
+            text="Setup Glowing Plant (BGSM / BGEM)",
             icon='LIGHT_SUN',
-        )
-        col.operator(
-            "fo4.setup_glowing_plant_bgem",
-            text="Setup Bloom Halo (BGEM Additive)",
-            icon='LIGHT_AREA',
         )
         glow_box.separator(factor=0.4)
         pulse_col = glow_box.column(align=True)
@@ -1440,29 +1430,15 @@ class FO4_PT_ImageToMeshPanel(_FO4SubPanel):
         row.operator("fo4.bake_triposr_textures", text="Bake TripoSR Textures", icon='RENDER_STILL')
         row = triposr_box.row()
         row.enabled = bool(triposr_available)
-        row.operator("fo4.use_pythonic_triposr", text="Use Pythonic TripoSR", icon='SCRIPT')
-        row = triposr_box.row()
-        row.enabled = bool(triposr_available)
         row.operator("fo4.generate_from_stereo", text="Generate from Stereo Images", icon='CAMERA_STEREO')
 
         # TripoSR variant checks
         checks_box = triposr_box.box()
         checks_box.label(text="Check Variants:", icon='SYSTEM')
-        row = checks_box.row(align=True)
-        row.operator("fo4.check_triposr_light", text="Light", icon='CHECKMARK')
-        row.operator("fo4.check_triposr_bake", text="Bake", icon='CHECKMARK')
-        row = checks_box.row(align=True)
-        row.operator("fo4.check_triposr_texture_gen", text="Texture Gen", icon='CHECKMARK')
-        row.operator("fo4.check_pythonic_triposr", text="Pythonic", icon='CHECKMARK')
-        row = checks_box.row(align=True)
-        row.operator("fo4.check_starxsky_triposr", text="StarxSky", icon='CHECKMARK')
-        row.operator("fo4.check_stereo_triposr", text="Stereo", icon='CHECKMARK')
+        checks_box.operator_menu_enum("fo4.check_triposr_variant", "variant", text="Check TripoSR Variant", icon='CHECKMARK')
 
         # TripoSR info/workflow buttons
-        triposr_box.operator("fo4.show_triposr_workflow", text="Workflow Guide", icon='INFO')
-        triposr_box.operator("fo4.show_triposr_baking_workflow", text="Baking Workflow", icon='INFO')
-        triposr_box.operator("fo4.show_triposr_comparison", text="Compare Variants", icon='LINENUMBERS_ON')
-        triposr_box.operator("fo4.show_all_triposr_variants", text="All 14 Variants", icon='LINENUMBERS_ON')
+        triposr_box.operator_menu_enum("fo4.show_triposr_guide", "guide", text="TripoSR Guides", icon='INFO')
 
         # Instant-NGP section
         layout.separator()
@@ -1599,8 +1575,7 @@ class FO4_PT_CreaturePipeline(_FO4SubPanel):
         layout.separator()
         exp = layout.box()
         exp.label(text="Step 6 — pyNIF export (same as rigged armor)", icon='EXPORT')
-        exp.operator("fo4.copy_pynif_rigged_settings", text="Copy Creature pyNIF Settings", icon='COPYDOWN')
-        exp.operator("fo4.save_pynif_creature_preset", text="Save Creature Preset JSON", icon='FILE_TICK')
+        exp.label(text="Export & Package → More tools: PyNifly export settings and presets.", icon='INFO')
 
         # ── Animation ────────────────────────────────────────────────────
         layout.separator()
@@ -1657,7 +1632,7 @@ class FO4_PT_LODCollisionPipeline(_FO4SubPanel):
         nif_box.label(text="Step 3 — pyNIF Export", icon='EXPORT')
         nif_box.label(text="Collision Source: Mesh_LOD3_COL", icon='DOT')
         nif_box.label(text="Mark collision-only (exclude from render)", icon='DOT')
-        nif_box.operator("fo4.copy_pynif_lod_settings", text="Copy LOD + Collision Settings", icon='COPYDOWN')
+        nif_box.label(text="Copy the LOD + Collision settings in Export & Package → More tools.", icon='INFO')
         nif_box.operator("fo4.copy_full_lod_pipeline", text="Copy Full Pipeline Checklist", icon='COPYDOWN')
 
         # ── BGSM file generator ─────────────────────────────────────────────
@@ -1733,8 +1708,7 @@ class FO4_PT_RiggedArmorPipeline(_FO4SubPanel):
         layout.separator()
         layout.label(text="Step 7 — pyNIF export (rigged settings):", icon='EXPORT')
         box = layout.box()
-        box.operator("fo4.copy_pynif_rigged_settings", text="Copy Rigged pyNIF Settings", icon='COPYDOWN')
-        box.operator("fo4.save_pynif_rigged_preset", text="Save Rigged Preset JSON", icon='FILE_TICK')
+        box.label(text="Export & Package → More tools: PyNifly export settings and presets.", icon='INFO')
         box.label(text="Skin weights and FO4 Seg groups are written automatically", icon='DOT')
 
         layout.separator()
@@ -2633,10 +2607,11 @@ class FO4_PT_GameAssetsLibraryPanel(_FO4SubPanel):
         )
         action_row.operator("fo4.import_fo4_asset_file", text="Import Asset", icon='IMPORT')
 
+        layout.operator_menu_enum("fo4.browse_game_asset_source", "source",
+                                  text="Check Game Asset Source", icon='VIEWZOOM')
         if fo4_game_assets:
             ready, _ = fo4_game_assets.FO4GameAssets.get_status()
             if ready:
-                fo4_box.operator("fo4.browse_fo4_assets", text="Browse FO4 Assets", icon='VIEWZOOM')
                 fo4_box.operator("fo4.extract_ba2_asset", text="Extract BA2 Asset…", icon='PACKAGE')
         else:
             fo4_box.label(text="fo4_game_assets module missing – reinstall add-on", icon='ERROR')
@@ -2659,10 +2634,8 @@ class FO4_PT_GameAssetsLibraryPanel(_FO4SubPanel):
                 path_row.prop(prefs_u, "unity_assets_path", text="Path")
             elif hasattr(context.scene, 'fo4_unity_assets_path'):
                 path_row.prop(context.scene, "fo4_unity_assets_path", text="Path")
-            path_row.operator("fo4.set_unity_assets_path", text="", icon='FILE_FOLDER')
 
             if ready:
-                unity_box.operator("fo4.browse_unity_assets", text="Browse Unity Assets", icon='VIEWZOOM')
                 unity_box.operator("fo4.import_unity_asset", text="Import Unity Asset", icon='IMPORT')
         else:
             unity_box.label(text="unity_game_assets module missing – reinstall add-on", icon='ERROR')
@@ -2685,10 +2658,8 @@ class FO4_PT_GameAssetsLibraryPanel(_FO4SubPanel):
                 path_row.prop(prefs_ue, "unreal_assets_path", text="Path")
             elif hasattr(context.scene, 'fo4_unreal_assets_path'):
                 path_row.prop(context.scene, "fo4_unreal_assets_path", text="Path")
-            path_row.operator("fo4.set_unreal_assets_path", text="", icon='FILE_FOLDER')
 
             if ready:
-                unreal_box.operator("fo4.browse_unreal_assets", text="Browse Unreal Assets", icon='VIEWZOOM')
                 unreal_box.operator("fo4.import_unreal_asset", text="Import Unreal Asset", icon='IMPORT')
         else:
             unreal_box.label(text="unreal_game_assets module missing – reinstall add-on", icon='ERROR')
@@ -3139,7 +3110,7 @@ class FO4_PT_ExportPanel(_FO4SubPanel):
         tri_row = tri_box.row(align=True)
         tri_row.enabled = bool(has_shape_keys)
         tri_row.scale_y = 1.3
-        tri_row.operator("fo4.export_tri_morphs", text="Export .tri Morphs", icon='EXPORT')
+        tri_row.operator_menu_enum("fo4.export_tri_morphs", "export_mode", text="Export .tri Morphs", icon='EXPORT')
 
 
 class FO4_PT_BatchProcessingPanel(_FO4SubPanel):
@@ -3191,12 +3162,7 @@ class FO4_PT_BatchProcessingPanel(_FO4SubPanel):
         sub = lod_box.column(align=True)
         sub.scale_y = 0.75
         sub.label(text="For LODs, use Stage 8 (LOD → Generate FO4 LOD Meshes).", icon='INFO')
-        sub.label(text="Batch collision uses each object's fo4_collision_type.", icon='BLANK1')
-        lod_box.separator()
-        row = lod_box.row()
-        row.enabled = len(selected_meshes) > 0
-        row.scale_y = 1.2
-        row.operator("fo4.batch_generate_collision", text="Batch Generate Collision", icon='MESH_ICOSPHERE')
+        sub.label(text="For batch collision, use Stage 6 → Generate Collision → Scope: Batch.", icon='INFO')
 
         # Tips
         tips_box = layout.box()
@@ -4312,21 +4278,15 @@ class FO4_PT_SetupPanel(_FO4SubPanel):
         _draw_game_path_box(layout, context)
 
         other_paths = layout.box()
-        other_paths.label(text="Other Asset Paths", icon="FILE_FOLDER")
+        other_paths.label(text="Game Asset Paths", icon="FILE_FOLDER")
         if prefs is not None:
-            row = other_paths.row(align=True)
-            row.prop(prefs, "unity_assets_path",  text="Unity Assets")
-            row.operator("fo4.set_unity_assets_path", text="", icon='FILE_FOLDER')
-            row = other_paths.row(align=True)
-            row.prop(prefs, "unreal_assets_path", text="Unreal Assets")
-            row.operator("fo4.set_unreal_assets_path", text="", icon='FILE_FOLDER')
+            other_paths.prop(prefs, "unity_assets_path", text="Unity Assets")
+            other_paths.prop(prefs, "unreal_assets_path", text="Unreal Assets")
         else:
-            row = other_paths.row(align=True)
-            row.prop(scene, "fo4_unity_assets_path",  text="Unity Assets")
-            row.operator("fo4.set_unity_assets_path", text="", icon='FILE_FOLDER')
-            row = other_paths.row(align=True)
-            row.prop(scene, "fo4_unreal_assets_path", text="Unreal Assets")
-            row.operator("fo4.set_unreal_assets_path", text="", icon='FILE_FOLDER')
+            other_paths.prop(scene, "fo4_unity_assets_path", text="Unity Assets")
+            other_paths.prop(scene, "fo4_unreal_assets_path", text="Unreal Assets")
+        other_paths.operator_menu_enum("fo4.choose_game_assets_path", "source",
+                                       text="Set Game Assets Folder", icon='FILE_FOLDER')
 
         # ── Tool Paths ────────────────────────────────────────────────────────
         tool_paths_box = layout.box()
@@ -4960,9 +4920,13 @@ class FO4_PT_GlowEffectsPanel(_FO4SubPanel):
         out.prop(scene, "fo4_glow_output", text="")
         btn = box.column(align=True); btn.scale_y = 1.3
         go = btn.row(); go.enabled = bool(has_mesh)
-        go.operator("fo4.apply_glow_from_description", text="Apply Glow Effect", icon='PLAY')
+        op_glow = go.operator("fo4.apply_glow_effect", text="Apply Glow Effect", icon='PLAY')
+        if op_glow is not None:
+            op_glow.input_mode = 'DESCRIPTION'
         sub = btn.row(align=True); sub.enabled = bool(has_mesh)
-        sub.operator("fo4.apply_glow_effect",   text="Manual Settings", icon='PREFERENCES')
+        op_man = sub.operator("fo4.apply_glow_effect", text="Manual Settings", icon='PREFERENCES')
+        if op_man is not None:
+            op_man.input_mode = 'MANUAL'
         sub.operator("fo4.bake_glow_sequence",  text="Bake _g Sequence", icon='RENDER_STILL')
 
 
@@ -5042,7 +5006,9 @@ class FO4_PT_TextureGeneratorPanel(_FO4SubPanel):
             for label, desc in presets[i:i+4]:
                 op = _op_props(row, "fo4.set_texture_preset", text=label); op.preset = desc
         go = box.row(); go.scale_y = 1.3
-        go.operator("fo4.generate_texture", text="Generate Texture Set (diffuse + normal + spec)", icon='IMAGE_DATA')
+        go.operator("fo4.generate_texture_set", text="Generate Texture Set (diffuse + normal + spec)", icon='IMAGE_DATA').apply_to_active = bool(getattr(context.scene, "fo4_tex_apply_to_active", False))
+        if hasattr(context.scene, "fo4_tex_apply_to_active"):
+            box.prop(context.scene, "fo4_tex_apply_to_active")
 
 
 class FO4_PT_BatchToolsPanel(_FO4SubPanel):
@@ -5298,8 +5264,8 @@ class FO4_PT_NavMeshPanel(_FO4SubPanel):
         gen.operator("fo4.generate_navmesh", text="Generate NavMesh from Selected", icon='PLAY')
         box.separator(factor=0.3)
         val = box.row(align=True); val.enabled = obj is not None and obj.type == 'MESH'
-        val.operator("fo4.validate_navmesh",  text="CK Validate", icon='CHECKMARK')
-        val.operator("fo4.validate_navmesh2", text="Limits",      icon='INFO')
+        val.operator("fo4.validate_navmesh",  text="Full CK Check", icon='CHECKMARK')
+        val.operator("fo4.validate_navmesh2", text="FO4 Limits",  icon='INFO')
         val.operator("fo4.decimate_navmesh",  text="Decimate",    icon='MOD_DECIM')
         cover = box.box(); cover.label(text="Cover Markers", icon='ANCHOR_CENTER')
         row = cover.row(align=True)

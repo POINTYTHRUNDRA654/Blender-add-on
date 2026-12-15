@@ -42,11 +42,18 @@ stages 1–9 in order and skip the stages your asset does not need. Use
   and **Auto-Load from Texture Folder**.
 - **Generate Collision** defaults to **Auto (from Inspect Mesh)**. It
   measures the mesh, chooses a method and reports the detected case. You
-  can choose a specific method from the same dialog. For batch work,
-  enable **Apply to Selected Meshes** in **Advanced Options**.
+  can choose a specific method from the same dialog. Set **Scope** to
+  **Active** for one mesh or **Selected** to run that method on the
+  selection. Use **Batch** for the existing batch convex hull workflow,
+  with each object's collision type or a common type for the selection.
 - **Prepare Wind (Inspector Auto / All Modes)** keeps a solid 3D plant's base still and increases
   sway toward its tip. On a solid body with cards, the body stays still
   and the cards flutter. Cards-only plants use leaf-card wind.
+- In **NPCs & Creatures**, **Create Procedural Skeleton** offers Carnivorous
+  Plant, Tentacle, Quadruped and Flora (Preview Only).
+- In **Mesh Helpers**, **Create Mesh from FO4 Assets** offers weapon,
+  armor, prop and vegetation presets along with the original item,
+  clutter and workshop object lists.
 - **Generate FO4 LOD Meshes** makes distance meshes. Use **Merge Selected
   Into One Model** for pieces of a single asset, or leave it off to get
   one set per mesh. Texture choices are **Original Textures, Shrunk
@@ -58,7 +65,10 @@ stages 1–9 in order and skip the stages your asset does not need. Use
 - **Export to Fallout 4 (NIF)** offers **Selection (Active or Combined)**,
   **Entire Scene** and **Vegetation NIF (No New Collision)**. Selection
   also offers **Generate Collision Before Export**. Use **Check Before
-  Export** to review warnings.
+  Export** to review warnings. Under **Export & Package > All tools >
+  More tools**, **Export NIF (Full Pipeline)** offers Static Mesh, Flora /
+  Vegetation and Weapon Mesh. The PyNifly copy and save menus in the same
+  panel let you select the export type.
 
 Open **Fallout 4 Tutorial**, click **Start Tutorial** and choose
 **5.7 Workflow**. **Show Detailed Setup Guide** also walks through the
@@ -376,7 +386,7 @@ general review, the text box for a specific question.
 **Buttons:**
 - **Import Asset** — opens a file browser for NIF, FBX, OBJ, GLB/glTF and images.
 - **Scan / Refresh** — indexes assets in your library folders.
-- **Browse FO4 Assets** — opens the indexed Fallout 4 asset browser.
+- **Check Game Asset Source → Fallout 4** — reports whether the Fallout 4 asset source is available.
 
 **Mod output folder structure (auto-created):**
 ```
@@ -401,7 +411,8 @@ YourMod/
 - In **Export to Fallout 4**, shortcuts **Export NIF (Mesh / Selection)**,
   **+ Auto Collision** and **Whole Scene NIF** open the same exporter with
   different options already set. **Export Complete Mod Folder** packages
-  the asset and **Export .tri Morphs** writes shape keys for facial morphs.
+  the asset. **Export .tri Morphs** offers the direct export with optional
+  BodySlide XML or the TRI export pipeline with standard morph settings.
 - For BGSM files, use the BGSM tools in **4. UV & Textures > Texture Helpers**.
 - Install PyNifly from **Setup, Tools & Help > Setup & Status** for Blender
   4.x/5.x. The legacy Niftools installer is for Blender 3.x.
@@ -847,6 +858,8 @@ Generates three textures:
 - `basename_d.dds` — diffuse/albedo
 - `basename_n.dds` — normal map
 - `basename_s.dds` — specular
+
+Tick **Apply to active mesh** first to also put the three maps on the active mesh's material (this was the separate "Generate + Apply Texture" button before 5.7).
 
 **How generation actually works:** tries Mossy's AI texture endpoint first
 (needs the Mossy desktop app running and reachable); if that's unavailable or

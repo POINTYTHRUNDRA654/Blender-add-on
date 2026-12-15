@@ -4527,6 +4527,23 @@ class TestPrepareThirdPartyMeshNonManifoldFix(unittest.TestCase):
         )
 
 
+class TestMergedPresetListsInSync(unittest.TestCase):
+    """2026-12-15 dedupe: Apply Material Preset's Advanced BGSM mode copies the preset list of
+    fo4.apply_advanced_material (fo4_advanced_materials._PRESETS). The copy must never drift."""
+
+    def test_advanced_bgsm_items_match_presets(self):
+        import re
+        here = os.path.dirname(os.path.abspath(__file__))
+        adv = open(os.path.join(here, "fo4_advanced_materials.py"), encoding="utf-8").read()
+        keys = re.findall(r'^    "([A-Z_]+)": *\{', adv, re.M)
+        ops = open(os.path.join(here, "operators.py"), encoding="utf-8").read()
+        i = ops.index("advanced_preset: bpy.props.EnumProperty(")
+        block = ops[i:ops.index("default=", i)]
+        items = re.findall(r"\('([A-Z_]+)',", block)
+        self.assertTrue(keys, "no presets found in fo4_advanced_materials.py")
+        self.assertEqual(items, keys, "Advanced BGSM mode list differs from fo4_advanced_materials._PRESETS")
+
+
 if __name__ == "__main__":
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromModule(sys.modules[__name__])
