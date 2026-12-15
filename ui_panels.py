@@ -805,31 +805,12 @@ class FO4_PT_MainPanel(Panel):
             compat_box.label(text="✓ NIF import/export: PyNifly fully supported", icon='CHECKMARK')
             compat_box.label(text="  File → Import/Export → NIF (PyNifly)")
 
-        # ── Getting Started Guide (Mossy-First Approach) ────────────────────
+        # ── Getting Started Guide ──────────────────────────────────────────
         getting_started = layout.box()
-        getting_started.label(text="🚀 Getting Started - READ THIS FIRST!", icon='INFO')
-
-        # Emphasize Mossy connection as first step
-        mossy_priority = getting_started.box()
-        mossy_priority.label(text="STEP 1: Connect Mossy AI (Recommended First!)", icon='NETWORK_DRIVE')
-        mossy_priority.label(text="→ Switch to 'Mossy' tab in this sidebar")
-        mossy_priority.label(text="→ Launch Mossy desktop app")
-        mossy_priority.label(text="→ Click 'Start Server' in Mossy tab")
-        mossy_priority.label(text="→ Mossy will guide you through setup!")
-
-        # Then other setup steps
-        getting_started.label(text="STEP 2: Install Dependencies", icon='PACKAGE')
-        getting_started.label(text="→ Open 'Setup & Status' tab below")
-        getting_started.label(text="→ Install Python packages if prompted")
-        getting_started.label(text="→ Restart Blender after installing")
-
-        getting_started.label(text="STEP 3: Install Niftools", icon='PLUGIN')
-        if bv >= (5, 0, 0):
-            getting_started.label(text="→ Use 'Install Niftools' in Setup tab")
-            getting_started.label(text="→ Enable 'Allow Legacy Add-ons'")
-        else:
-            getting_started.label(text="→ Install Niftools v0.1.1 (Blender 3.6)")
-            getting_started.label(text="→ OR use FBX export workflow")
+        getting_started.label(text="Getting Started", icon='INFO')
+        getting_started.label(text="Use the numbered stages to build your asset.")
+        getting_started.label(text="For local tools, open Setup, Tools & Help.")
+        getting_started.label(text="Choose 5.7 Workflow in Start Tutorial.")
 
         _activation_op(
             getting_started,
@@ -855,14 +836,16 @@ class FO4_PT_MainPanel(Panel):
             active = box.box()
             active.label(text=tutorial.name, icon='BOOKMARKS')
             if step:
-                active.label(
-                    text=f"Step {tutorial.current_step + 1} of {len(tutorial.steps)}: {step.title}",
-                    icon='FORWARD',
-                )
+                from textwrap import wrap
+
+                width = max(18, (context.region.width - 48) // 8) if context.region else 32
+                active.label(text=f"Step {tutorial.current_step + 1} of {len(tutorial.steps)}", icon='FORWARD')
+                for line in wrap(step.title, width=width):
+                    active.label(text=line)
                 desc = active.column(align=True)
-                desc.scale_y = 0.8
-                for line in step.description.split("\n"):
-                    desc.label(text=line, icon='DOT')
+                for paragraph in step.description.splitlines():
+                    for line in wrap(paragraph, width=width, break_long_words=False, break_on_hyphens=False):
+                        desc.label(text=line)
 
             nav = active.row(align=True)
             nav.operator("fo4.previous_tutorial_step", text="", icon='TRIA_LEFT')

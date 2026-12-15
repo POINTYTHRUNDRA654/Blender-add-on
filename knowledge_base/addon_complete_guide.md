@@ -1,96 +1,98 @@
 # Mossy Industries Blender Add-on — Complete Reference for Mossy AI
 
-This is the authoritative, exhaustive reference for every panel, button, setting,
-and workflow in the Mossy Industries Blender Add-on (v5.1+).
-Use it to give users exact, step-by-step guidance.
+## 5.7 layout
 
----
+Press **N** in the 3D Viewport and open the **Fallout 4** tab. Work through
+stages 1–9 in order and skip the stages your asset does not need. Use
+**10. Game Data (Plugin, NPC, Quest, World)** for plugin work and
+**Setup, Tools & Help** for installers and support.
 
-## HOW TO FIND THE ADD-ON
+| Stage | Main buttons |
+|---|---|
+| 1. Get a Mesh (Import / Generate) | Game Assets & Library > Import Asset. Use Blender's File > Import for other mesh formats. |
+| 2. Inspect & Check | **Inspect Mesh**, **Save Case Report** |
+| 3. Clean, Shape & Reduce | **Clean / Repair Mesh**, **Reduce / Decimate (Smart)** |
+| 4. UV & Textures | **Setup FO4 Textures**, **AI Upscale / Enhance Texture** |
+| 5. Materials & Effects | **Smart Material Setup (Std / HD / Veg / Folder)** |
+| 6. Collision | **Generate Collision**, **Set Collision Type**, **Validate Physics Settings** |
+| 7. Wind, Rig & Animation | **Prepare Wind (auto)** |
+| 8. LOD | **Generate FO4 LOD Meshes** |
+| 9. Export & Package | **Check Before Export**, **Export to Fallout 4 (NIF)** |
+| 10. Game Data (Plugin, NPC, Quest, World) | ESP Generator > Generate ESP. Open the other panels for NPCs, quests, cells and settlements. |
+| Setup, Tools & Help | Setup & Status > Environment Check and Install PyNifly (NIF import/export). |
 
-Press **N** in the 3D Viewport → click the **"Fallout 4"** tab in the sidebar.
-Every panel below lives in this tab. Panels are collapsed by default — click the
-arrow/triangle next to the panel name to expand it.
+### What the main tools do
 
----
+- **Inspect Mesh** checks the selected mesh's shape, UVs, textures and scale.
+  **SOLID_3D** is a 3D body without cards. **SOLID_WITH_CARDS** is a 3D body
+  with flat cutout cards. **CARDS_ONLY** is made of flat cards. Automatic
+  plant wind uses that classification. Use the result to pick collision.
+  **Save Case Report** saves a local JSON file with flagged cases. Review it
+  before attaching it to a bug report.
+- **Reduce / Decimate (Smart)** opens Smart Decimate. **Keep Texture** saves
+  a detailed source and bakes from it on each run. Use **F3 > Forget Decimate
+  Source** when the current mesh should become the source for the next run.
+- **AI Upscale / Enhance Texture** works on the active object's texture.
+  For a DDS or PNG on disk, use **4. UV & Textures > Texture Helpers > File...**.
+  **AI Upscale Only** enlarges the color map. **Enhance + Normal & Specular**
+  can also make normal and specular maps. Real-ESRGAN is optional. The
+  upscaler can fall back to Lanczos resizing.
+- **Smart Material Setup (Std / HD / Veg / Folder)** offers **Standard FO4
+  Material**, **HD PBR (4K + Glow)**, **Vegetation (Alpha Clip + Two-Sided)**
+  and **Auto-Load from Texture Folder**.
+- **Generate Collision** offers **Convex Hull (Auto)**, **Exact Mesh
+  (Openings / Caves)**, **Multi-Piece Convex (Furniture / Foliage)**,
+  **Compound Hulls (Parts)** and **From Lowest LOD**. For batch work, enable
+  **Apply to Selected Meshes** in **Advanced Options**.
+- **Prepare Wind (auto)** keeps a solid 3D plant's base still and increases
+  sway toward its tip. On a solid body with cards, the body stays still
+  and the cards flutter. Cards-only plants use leaf-card wind.
+- **Generate FO4 LOD Meshes** makes distance meshes. Use **Merge Selected
+  Into One Model** for pieces of a single asset, or leave it off to get
+  one set per mesh. Texture choices are **Original Textures, Shrunk
+  (like vanilla)**, **One Baked Texture** and **Tree: Trunk + Leaf Cards
+  (like vanilla)**. In **Advanced Options**, pick levels and ratios.
+  When using one baked texture, mesh methods include **Solid Shell +
+  Baked Texture**, **Decimate** and **QuadriFlow Remesh + Smart UV**.
+  Turn on **Export NIFs** to write the distance meshes.
+- **Export to Fallout 4 (NIF)** offers **Selection (Active or Combined)**,
+  **Entire Scene** and **Vegetation NIF (No New Collision)**. Selection
+  also offers **Generate Collision Before Export**. Use **Check Before
+  Export** to review warnings.
 
-## PANEL INDEX (top to bottom in the N-panel)
-
-1. Fallout 4 Tutorial (Main Panel)
-2. Setup & Status
-3. Mesh Helpers
-4. Texture Helpers
-5. Image to Mesh
-6. Animation Helpers
-7. Auto-Rigging (RigNet)
-8. Texture Conversion (NVTT)
-9. Advisor
-10. External Tools
-11. Game Assets & Library
-12. Export to Fallout 4
-13. Batch Processing
-14. Automation & Quick Tools
-15. Animation Export (HKX)
-16. Armor & Clothing
-17. Preset Library
-18. Add-on Integrations
-19. Desktop Tutorial App
-20. Diagnostics & Health
-21. Operation Log
-22. Mossy (Quick Connect)
-23. NPCs & Creatures *(v5.2)*
-24. Weapons *(v5.2)*
-25. Glow & Spore Effects *(v5.2)*
-26. CK Cell Editor *(v5.2)*
-27. ESP Generator *(v5.2)*
-28. AI Texture Generator *(v5.2)*
-29. Batch Export & Presets *(v5.2)*
-30. Settlement Workshop *(v5.2)*
-31. Compatibility Checker *(v5.2)*
-32. Dialogue Tree Editor *(v5.2)*
-33. Weather & Interior *(v5.2)*
-34. NavMesh Generator *(v5.2)*
-35. Mesh Tools (PyMeshLab) *(meshlab_helpers)*
+Open **Fallout 4 Tutorial**, click **Start Tutorial** and choose
+**5.7 Workflow**. **Show Detailed Setup Guide** also walks through the
+stages. Mossy is optional.
 
 ---
 
 ## 1. MAIN PANEL — "Fallout 4 Tutorial"
 
-The root panel. Always visible at the top of the tab.
+Open the **Fallout 4 Tutorial** panel for **Start Tutorial**, **Show Help**,
+**Show Detailed Setup Guide** and recent notifications.
 
-**Shows:** Active object name and type (MESH / ARMATURE / EMPTY / etc.)
-
-**Contains:**
-- **Full FO4 Pipeline** section:
-  - **Convert to Fallout 4 (Full Pipeline)** — one-click: applies transforms,
-    triangulates, sets up material, optionally converts textures/generates
-    collision, and validates. Prepares the mesh; it does **not** export a
-    NIF/BGSM itself — use "Export Static Mesh (Full Pipeline)" below (or
-    Batch Processing → Batch Export) for that.
-  - **Prepare External Mesh for FO4** — cleans up an imported mesh: applies
-    transforms, fixes UV name to "UVMap", removes extra UV maps, sets material,
-    merges doubles, fixes non-manifold edges
-  - **Export Static Mesh (Full Pipeline)** — opens file browser, exports NIF
-    with full validation and BGSM generation
-  - **Validate Before Export** — checks for common issues and shows warnings
-  - **Auto-Setup FO4 Material** — creates a basic FO4-compatible material
-
-**Required settings before using:** None — works on selected object.
+Use **3. Clean, Shape & Reduce > Mesh Helpers** for **Convert to Fallout 4
+(Full Pipeline)**, which prepares geometry, materials, textures and optional
+collision. Use **1. Get a Mesh (Import / Generate) > Game Assets & Library**
+for **Prepare External Mesh for FO4**. Use **9. Export & Package** for
+the NIF export and validation buttons.
 
 ---
 
 ## 2. SETUP & STATUS
 
+**Find it under** Setup, Tools & Help > Setup & Status.
+
 **Purpose:** First-run setup and ongoing dependency management.
 
 **Buttons:**
-- **Install Core Dependencies** — installs pip packages (trimesh, pypdf, etc.)
+- **Install Core Python Dependencies** — installs pip packages (trimesh, pypdf, etc.)
   into Blender's Python. Run once after first install.
-- **Auto-Install PyNifly (Latest)** — downloads and installs the PyNifly NIF
+- **Install PyNifly (NIF import/export)** — downloads and installs the PyNifly NIF
   exporter. Required for NIF export on Blender 4.x/5.x.
-- **Environment Check / Self Test** — verifies all tools and reports status.
+- **Environment Check** — verifies all tools and reports status.
   Green ✓ = ready. Red ✗ = needs action.
-- **Reload Add-on** — restarts Blender so an installed add-on update takes
+- **Restart Blender** — restarts Blender so an installed add-on update takes
   effect (relaunches the same .blend file). This quits Blender, it does
   not hot-reload in place — a confirmation dialog appears first.
 
@@ -100,16 +102,18 @@ The root panel. Always visible at the top of the tab.
 - PyTorch: local install status
 - Each Python package: [OK] or [MISSING]
 
-**AI Generation sub-panels** (expand under Setup):
-- **AI: Hunyuan3D-2** — text/image to 3D mesh. Needs Hunyuan3D model downloaded.
-- **AI: Web Interface (Gradio)** — launches Gradio web UI for AI tools.
-- **AI: Motion Generation (HY-Motion)** — AI motion/animation from description.
+**Optional AI panels**
+- **1. Get a Mesh > AI: Hunyuan3D-2/2.1** — text/image to 3D mesh. Needs Hunyuan3D model downloaded.
+- **1. Get a Mesh > AI: Web Interface (Gradio)** — launches Gradio web UI for AI tools.
+- **7. Wind, Rig & Animation > AI: Motion Generation (HY-Motion)** — AI motion/animation from description.
 
-**Required settings:** Set FO4 Data Folder path in Game Assets panel first.
+For game assets, set the Fallout 4 Data path in **1. Get a Mesh > Game Assets & Library**.
 
 ---
 
 ## 3. MESH HELPERS
+
+**Find it under** 3. Clean, Shape & Reduce > Mesh Helpers.
 
 **Purpose:** Fix, optimize, and validate meshes for FO4 compatibility.
 
@@ -137,16 +141,15 @@ The root panel. Always visible at the top of the tab.
 - **Merge by Distance** — welds overlapping vertices. Use after boolean ops.
 - **Smooth Normals (FO4)** — applies Auto Smooth at 60° (FO4 standard).
 
-### Collision
+### Collision tools in stage 6
 
-- **Generate Collision Mesh** — creates a UCX_meshname convex-hull collision
+- **Generate Collision > Convex Hull (Auto)** — creates a UCX_meshname convex-hull collision
   shape. *Required for static props to be solid in-game.* A convex hull
   seals every concavity shut, so it's wrong for anything with a real
   opening (a cave mouth, a doorway, a tunnel).
-- **Custom Collision (Exact Mesh)** — creates a UCX_meshname collision shape
+- **Generate Collision > Exact Mesh (Openings / Caves)** — creates a UCX_meshname collision shape
   that's an exact triangulated copy of the source mesh (no hull; never
-  decimated to *simplify* the shape). Use this instead of Generate
-  Collision Mesh whenever the mesh has an opening that must stay passable
+  decimated to *simplify* the shape). Use this instead of **Convex Hull (Auto)** whenever the mesh has an opening that must stay passable
   — heavier at runtime than a convex hull, so keep the source mesh's poly
   count reasonable. If the exact copy would exceed FO4's real Havok
   collision limits — 255 vertices AND 255 triangles, two separate
@@ -165,28 +168,27 @@ The root panel. Always visible at the top of the tab.
   a Custom Collision mesh, since that one shares its exact geometry (and
   can otherwise look identical to the real visible mesh at a glance).
 
-### LOD
-- **Generate LOD Chain** — auto-decimates to LOD0/1/2/3 at 100%/50%/25%/10%
-  poly counts. Each LOD saved as separate NIF.
-- LOD distance settings: LOD0=0–15m, LOD1=15–40m, LOD2=40–100m, LOD3=100m+
+### LOD and vegetation
 
-### Vegetation
-- **Thicken Flat Planes** → see Section 7 below for full detail.
+Use **8. LOD > Generate FO4 LOD Meshes** for distance meshes.
+Use **7. Wind, Rig & Animation > Animation Helpers > Thicken Selected Plane**
+for cross cards and other ways to thicken flat planes.
 
 ---
 
 ## 4. TEXTURE HELPERS
 
+**Find it under** 4. UV & Textures > Texture Helpers.
+
 **Purpose:** Assign, convert, and manage textures for FO4 materials.
 
 **Buttons:**
-- **Auto-Load Textures** — scans for textures next to the mesh file matching
-  the naming convention (_d, _n, _s, _g) and assigns them to material slots.
-- **Convert Textures to DDS** — batch-converts PNG/TGA/BMP to DDS format.
-  Uses NVTT (BC7 for diffuse/normal) or TexConv. *Must configure tool path first.*
-- **Set Texture Path** — manually assign a texture file to a specific slot.
-- **Auto-Setup FO4 Material** — creates BSLightingShader material with correct
-  texture slots and shader flags for FO4.
+- Use **Setup FO4 Textures** to create material slots. In **Texture Helpers**,
+  install each map and run **Validate Textures**.
+- For automatic matching by filename, open **5. Materials & Effects >
+  Smart Material Setup (Std / HD / Veg / Folder)** and choose
+  **Auto-Load from Texture Folder**.
+- For DDS conversion, open **Texture Conversion (NVTT)** under **Texture Helpers**.
 
 **FO4 texture slots:**
 - `_d.dds` = Diffuse / Albedo (colour)
@@ -201,6 +203,8 @@ The root panel. Always visible at the top of the tab.
 
 ## 5. IMAGE TO MESH
 
+**Find it under** 1. Get a Mesh (Import / Generate) > Image to Mesh.
+
 **Purpose:** Generate a 3D mesh from a 2D image using depth estimation (ZoeDepth).
 
 **Buttons:**
@@ -208,26 +212,29 @@ The root panel. Always visible at the top of the tab.
   depth, creates a displaced mesh. Good for terrain or bas-relief generation.
 - **Load Image** — file browser to pick source image.
 
-**Required:** ZoeDepth must be available (auto-fixes via Setup → Auto-Fix Issues).
+**Required for depth estimation:** Install ZoeDepth from **Setup, Tools & Help > Setup & Status > Install Tools**.
 PyTorch required. Set PyTorch path in Settings if not auto-detected.
 
 ---
 
 ## 6. ANIMATION HELPERS
 
+**Find it under** 7. Wind, Rig & Animation > Animation Helpers.
+
 **Purpose:** Wind animation for vegetation, skeleton animation helpers.
 
-**Wind Setup:**
-- **Smart Wind + FO4 Export Prep** — auto-detects mesh type (grass/shrub/tree)
-  and applies correct wind vertex weights + prepares for FO4 HKX export. *Start here.*
-- **Generate Wind Weights** — manually create wind vertex groups (WindWeight,
-  WindWeight2). 0 = anchored, 1 = maximum sway. Paint with Weight Paint mode.
-- **Wind Type** dropdown: GRASS (no bones, engine-side), TREE (bones + shape keys),
-  SHRUB (light bone animation)
+**Wind setup**
+
+- Use **7. Wind, Rig & Animation > Prepare Wind (auto)** for plant wind.
+- In **Animation Helpers**, **Smart Wind Setup (Auto-Detect)** chooses a
+  wind setup for the active object. **Vegetation Wind (Vertex Groups)**
+  applies plant wind without an armature. The adjacent weight-paint icon
+  runs **Generate Wind Weights**. Zero weight anchors a vertex.
+- For an armature action, use **Wind Bone Animation**.
 
 **Skeleton:**
 - **Import FO4 Skeleton** — loads fo4_skeleton.nif into the scene for NPC rigging.
-- **Auto-Weight Paint** — assigns bone weights based on bone proximity.
+- **Auto Weight Paint** — assigns bone weights based on bone proximity.
 - **Enforce Bone Limit** — clamps bone influences to 4 per vertex (FO4 maximum).
 - **Normalize Weights** — ensures all vertex weight groups sum to 1.0.
 
@@ -238,6 +245,8 @@ PyTorch required. Set PyTorch path in Settings if not auto-detected.
 ---
 
 ## 7. AUTO-RIGGING (RIGNET)
+
+**Find it under** 7. Wind, Rig & Animation > Animation Helpers > Auto-Rigging (RigNet).
 
 **Purpose:** AI-powered automatic skeleton generation from mesh shape.
 
@@ -263,6 +272,8 @@ Weights afterward.
 
 ## 8. TEXTURE CONVERSION (NVTT)
 
+**Find it under** 4. UV & Textures > Texture Helpers > Texture Conversion (NVTT).
+
 **Purpose:** Convert textures to DDS format using NVIDIA Texture Tools.
 
 **Buttons:**
@@ -279,6 +290,8 @@ at least one is needed for DDS conversion.
 ---
 
 ## 9. ADVISOR (Mossy AI Chat)
+
+**Find it under** 2. Inspect & Check > Advisor.
 
 **Purpose:** Ask Mossy anything about your mesh, mod, or FO4 workflow. All AI
 analysis in this addon goes through Mossy — there is no separate remote-LLM
@@ -310,6 +323,8 @@ general review, the text box for a specific question.
 
 ## 10. EXTERNAL TOOLS
 
+**Find it under** Setup, Tools & Help > External Tools.
+
 **Purpose:** Configure paths to external tools used by the addon.
 
 **Tool paths to configure:**
@@ -333,6 +348,8 @@ general review, the text box for a specific question.
 
 ## 11. GAME ASSETS & LIBRARY
 
+**Find it under** 1. Get a Mesh (Import / Generate) > Game Assets & Library.
+
 **Purpose:** Browse and import FO4 game assets and your own mod files.
 
 **Settings to configure first:**
@@ -343,10 +360,9 @@ general review, the text box for a specific question.
   optional paths for browsing your own asset libraries
 
 **Buttons:**
-- **Import Asset** — file browser. Supports: .duf, .dsf (Daz), .fbx, .obj, .nif,
-  .dds, .png, .tga. Auto-routes to correct importer.
-- **Scan Library** — indexes all assets in your library folders for quick browsing.
-- **Browse Meshes / Textures / Materials** — visual browser for library assets.
+- **Import Asset** — opens a file browser for NIF, FBX, OBJ, GLB/glTF and images.
+- **Scan / Refresh** — indexes assets in your library folders.
+- **Browse FO4 Assets** — opens the indexed Fallout 4 asset browser.
 
 **Mod output folder structure (auto-created):**
 ```
@@ -361,34 +377,22 @@ YourMod/
 
 ## 12. EXPORT TO FALLOUT 4
 
+**Find it under** 9. Export & Package > Export to Fallout 4.
+
 **Purpose:** Export meshes to FO4-compatible NIF format.
 
-**Export buttons:**
-- **Export Static Mesh (Full Pipeline)** — *recommended for most users.* Validates,
-  preps, and exports NIF + BGSM in one click. Opens file browser for output path.
-- **Export Mesh to NIF** — direct NIF export with fewer automatic fixes.
-- **Export Scene as NIF** — exports all visible meshes as one NIF.
-- **Export BGSM** — generates .bgsm material file from active object materials.
-- **Export TRI Morphs** — exports shape keys as .tri file (NPC facial morphs).
-- **Export Selection Only** checkbox — export just selected objects, not all.
+**Export buttons**
 
-**Settings:**
-- **Output Folder** — path where NIF files are saved (auto-fills from Game Assets)
-- **NIF Exporter** dropdown: Auto / PyNifly / Niftools / FBX Fallback
-  - PyNifly: recommended for Blender 4.x/5.x
-  - Niftools v0.1.1: for Blender 3.6 LTS only
-  - FBX Fallback: when no NIF exporter is installed (for post-processing with CAO)
-- **Apply Transforms** checkbox — apply Scale/Rotation before export (always enable)
-- **Triangulate** checkbox — auto-triangulate quads (always enable for FO4)
-- **Generate Collision** checkbox — auto-create UCX_ collision mesh
-- **Generate BGSM** checkbox — auto-create BGSM material file
-- **Game Version** dropdown — Fallout 4 (OG) / Fallout 4 Next-Gen / Fallout 4 AE
-  (Anniversary Edition). All three share the same NIF 20.2.0.7 / BSVersion 130 /
-  BSTriShape format; this mainly documents which F4SE/mod compatibility target
-  you're building for. Persists across Blender restarts (backed by the addon
-  preferences, same as other sticky settings) — previously this reset to
-  "Fallout 4 (OG)" every time Blender restarted because it had no preferences
-  backing at all; fixed.
+- At stage 9, use **Check Before Export** and **Export to Fallout 4 (NIF)**.
+- In **Export to Fallout 4**, shortcuts **Export NIF (Mesh / Selection)**,
+  **+ Auto Collision** and **Whole Scene NIF** open the same exporter with
+  different options already set. **Export Complete Mod Folder** packages
+  the asset and **Export .tri Morphs** writes shape keys for facial morphs.
+- For BGSM files, use the BGSM tools in **4. UV & Textures > Texture Helpers**.
+- Install PyNifly from **Setup, Tools & Help > Setup & Status** for Blender
+  4.x/5.x. The legacy Niftools installer is for Blender 3.x.
+- The export panel's **Game Version** describes your compatibility target.
+  Fallout 4 OG, Next-Gen and AE use NIF 20.2.0.7 / BSVersion 130 / BSTriShape.
 
 **FO4 export limits:**
 - Max 65,535 verts per BSTriShape
@@ -400,6 +404,8 @@ YourMod/
 ---
 
 ## 13. BATCH PROCESSING
+
+**Find it under** 9. Export & Package > Batch Processing.
 
 **Purpose:** Run FO4 prep and export operations on multiple objects at once.
 
@@ -419,6 +425,8 @@ Selected" → "Batch Export" → done. No need to process each one individually.
 ---
 
 ## 14. AUTOMATION & QUICK TOOLS
+
+**Find it under** Setup, Tools & Help > Automation & Quick Tools.
 
 **Purpose:** One-click workflow shortcuts and automation sequences.
 
@@ -447,6 +455,8 @@ unchanged single-object tools — see their own labels in-panel.
 ---
 
 ## 15. ANIMATION EXPORT (HKX)
+
+**Find it under** 7. Wind, Rig & Animation > Animation Helpers > Animation Export (HKX).
 
 **Purpose:** Export animations to FO4's HKX format using ck-cmd.
 
@@ -478,6 +488,8 @@ unchanged single-object tools — see their own labels in-panel.
 ---
 
 ## 16. ARMOR & CLOTHING
+
+**Find it under** 7. Wind, Rig & Animation > Armor & Clothing.
 
 **Purpose:** FO4-specific armor/clothing mesh setup.
 
@@ -519,6 +531,8 @@ used by Assign Biped Slot and the ESP Generator's ARMO/ARMA records):
 
 ## 17. PRESET LIBRARY
 
+**Find it under** 9. Export & Package > Preset Library.
+
 **Purpose:** Save and recall selected objects' transforms/materials as named,
 categorized presets (Mesh, Material, Vegetation, Weapon, Armor, NPC, Item,
 World, Workflow, Script). Note: this is *object* data, not panel settings or
@@ -542,6 +556,8 @@ or share a set of vegetation/armor presets with someone else.
 
 ## 18. ADD-ON INTEGRATIONS
 
+**Find it under** Setup, Tools & Help > Add-on Integrations.
+
 **Purpose:** Connect and control other Blender addons and external tools.
 
 **Supported integrations:**
@@ -558,6 +574,8 @@ or share a set of vegetation/armor presets with someone else.
 ---
 
 ## 19. DESKTOP TUTORIAL APP
+
+**Find it under** Setup, Tools & Help > Desktop Tutorial App.
 
 **Purpose:** Connects Blender to the Mossy desktop tutorial application.
 
@@ -582,6 +600,8 @@ or share a set of vegetation/armor presets with someone else.
 
 ## 20. DIAGNOSTICS & HEALTH
 
+**Find it under** 2. Inspect & Check for Scene Diagnostics, or Setup, Tools & Help > Setup & Status for add-on health.
+
 **Purpose:** System health check and auto-repair.
 
 **Buttons:**
@@ -603,11 +623,13 @@ or share a set of vegetation/armor presets with someone else.
 **Common fixes from diagnostics:**
 - Module failed → Auto-Fix usually resolves it (lazy-loaded AI modules)
 - Tool path not found → set correct path in External Tools panel
-- PyNifly missing → Setup panel → Auto-Install PyNifly
+- PyNifly missing → Setup, Tools & Help > Setup & Status > Install PyNifly (NIF import/export)
 
 ---
 
 ## 21. OPERATION LOG
+
+**Find it under** Setup, Tools & Help > Operation Log.
 
 **Purpose:** History of all operations run in this session.
 
@@ -646,6 +668,8 @@ AI section, and start the Nemotron service.
 
 ## 23. NPCs & CREATURES *(v5.2)*
 
+**Find it under** **7. Wind, Rig & Animation > NPCs & Creatures** for animation. Open **10. Game Data (Plugin, NPC, Quest, World) > NPCs & Creatures** for records and skeleton builders.
+
 **Purpose:** AI-assisted NPC and creature animation generation.
 
 **Main field: "Describe what the NPC/creature does"** — type natural language
@@ -674,6 +698,8 @@ sneak/stealth, hit/stagger/death, creature/charge/pounce/bite, wave/point/shrug
 
 ## 24. WEAPONS *(v5.2)*
 
+**Find it under** 7. Wind, Rig & Animation > Weapons.
+
 **Purpose:** AI-assisted weapon mesh setup and animation.
 
 **Main field: "Describe your weapon"** — type e.g. "10mm pistol handgun" or
@@ -700,6 +726,8 @@ sneak/stealth, hit/stagger/death, creature/charge/pounce/bite, wave/point/shrug
 
 ## 25. GLOW & SPORE EFFECTS *(v5.2)*
 
+**Find it under** 5. Materials & Effects > Glow & Spore Effects.
+
 **Purpose:** Animated glow effects and spore particle systems for vegetation/creatures.
 
 **Settings:**
@@ -724,6 +752,8 @@ sneak/stealth, hit/stagger/death, creature/charge/pounce/bite, wave/point/shrug
 ---
 
 ## 26. CK CELL EDITOR *(v5.2)*
+
+**Find it under** 10. Game Data > CK Cell Editor.
 
 **Purpose:** Import, edit, and export Creation Kit cell layouts directly in Blender.
 
@@ -756,6 +786,8 @@ sneak/stealth, hit/stagger/death, creature/charge/pounce/bite, wave/point/shrug
 
 ## 27. ESP GENERATOR *(v5.2)*
 
+**Find it under** 10. Game Data > ESP Generator.
+
 **Purpose:** Auto-generate ESP plugin records for your meshes (no Creation Kit needed).
 
 **Settings:**
@@ -782,6 +814,8 @@ link rather than pointing at FormID 0.
 ---
 
 ## 28. AI TEXTURE GENERATOR *(v5.2)*
+
+**Find it under** 4. UV & Textures > AI Texture Generator.
 
 **Purpose:** Generate new FO4-ready texture sets from text description using AI.
 
@@ -813,6 +847,8 @@ not real AI generation.
 
 ## 29. BATCH EXPORT & PRESETS *(v5.2)*
 
+**Find it under** 9. Export & Package > Batch Export & Presets.
+
 **Purpose:** Batch export multiple objects and manage workflow presets.
 
 **Batch Export settings:**
@@ -833,6 +869,8 @@ Exports each selected mesh as its own NIF file. Object name becomes filename.
 ---
 
 ## 30. SETTLEMENT WORKSHOP *(v5.2)*
+
+**Find it under** 10. Game Data > Settlement Workshop.
 
 **Purpose:** Turn meshes into FO4 Settlement Workshop buildable items —
 including a one-click path from a raw Blender selection all the way to a
@@ -896,6 +934,8 @@ it does not create a new blank plugin.
 
 ## 31. COMPATIBILITY CHECKER *(v5.2)*
 
+**Find it under** 10. Game Data > Compatibility Checker.
+
 **Purpose:** Scan your mod for conflicts with popular FO4 overhauls.
 
 **Settings:**
@@ -923,6 +963,8 @@ this check silently contributes no results (the rest of the scan still runs).
 
 ## 32. DIALOGUE TREE EDITOR *(v5.2)*
 
+**Find it under** 10. Game Data > Dialogue Tree Editor.
+
 **Purpose:** Visual node-based NPC dialogue tree editor inside Blender.
 
 **Workflow:**
@@ -940,6 +982,8 @@ this check silently contributes no results (the rest of the scan still runs).
 ---
 
 ## 33. WEATHER & INTERIOR *(v5.2)*
+
+**Find it under** 10. Game Data > Weather & Interior.
 
 **Purpose:** Add FO4-style weather particle systems and interior lighting.
 
@@ -965,6 +1009,8 @@ precise interior object placement.
 ---
 
 ## 34. NAVMESH GENERATOR *(v5.2)*
+
+**Find it under** 10. Game Data > NavMesh Generator.
 
 **Purpose:** Generate and validate FO4-compatible navigation meshes for AI pathing.
 
@@ -1006,17 +1052,18 @@ edges on non-flat ground.
 3. Click "Generate NavMesh from Selected"
 4. Validate — fix any issues
 5. Add cover markers at walls
-6. Export via Export panel → NIF export includes NavMesh BSTreeShape
+6. Export via 9. Export & Package > Export to Fallout 4 (NIF) includes NavMesh BSTreeShape
 
 ---
 
 ## 35. MESH TOOLS (PYMESHLAB)
 
+**Find it under** 3. Clean, Shape & Reduce > Mesh Tools (PyMeshLab).
+
 **Purpose:** High-quality mesh repair, optimization, and splitting via PyMeshLab.
 
 **If PyMeshLab is not installed:**
-Click **"Install PyMeshLab"** — downloads and installs automatically via pip.
-No restart required. Panel updates to show tools once installed.
+Open **Setup, Tools & Help > Setup & Status**, then click **Install MeshLab Simplifier (recommended for LODs)**.
 
 **Tools available after install:**
 
@@ -1046,6 +1093,8 @@ No restart required. Panel updates to show tools once installed.
 ---
 
 ## 36. SS2 PLOT BUILDER *(v5.2)*
+
+**Find it under** 10. Game Data > SS2 Plot Builder.
 
 **Purpose:** Build custom (non-vanilla-asset) Sim Settlements 2 plot
 structures — real plot sizes, real construction levels/stages, and
@@ -1115,7 +1164,7 @@ hand-typed.
 - **Output Folder** — your FO4 Data-folder root
 - **Export Plot** button — for every tagged stage, in level/stage order:
   generates collision (same exact-geometry, Havok-material-correct
-  collision as Mesh Helpers → Custom Collision, which is also what makes
+  collision as 6. Collision > Generate Collision > Exact Mesh (Openings / Caves), which is also what makes
   CK's own automatic navmesh generation work correctly for a walkable
   roof), exports the NIF + BGSM + textures, then writes:
   - `<PlanName>_Statics.pas` — an xEdit script that creates one Static
@@ -1157,65 +1206,69 @@ authoring).
 
 ## COMPLETE WORKFLOW GUIDES
 
-### A. Import Daz Studio Asset → Export to FO4 NIF
+### A. Import a Daz Studio asset and export a NIF
 
-1. N-panel → **Game Assets** → **Import Asset** → select .duf or .dsf file
-   *(Alt: File → Import → DAZ Studio File (.dsf/.duf))*
-2. Select the imported mesh
-3. **Mesh Helpers → Prepare External Mesh for FO4** (fixes everything automatically)
-4. **Texture Helpers → Auto-Load Textures** (or assign manually)
-5. **Export → Export Static Mesh (Full Pipeline)** → choose output path
-6. Done — NIF + BGSM written to your mod folder
+1. Export FBX from Daz and open **1. Get a Mesh (Import / Generate) > Game
+   Assets & Library > Import Asset**. For a .duf or .dsf file, use the Daz
+   importer in Blender's **File > Import** menu if you have one installed.
+2. Select the mesh and use **2. Inspect & Check > Inspect Mesh**.
+3. If cleanup is needed, use **3. Clean, Shape & Reduce > Clean / Repair Mesh**.
+4. Assign textures manually in **4. UV & Textures > Texture Helpers**, or
+   choose **Auto-Load from Texture Folder** in stage 5's **Smart Material Setup**.
+5. Use **9. Export & Package > Check Before Export**, then
+   **Export to Fallout 4 (NIF)** and choose the output path.
 
-### B. Vegetation / Tree Mod
+### B. Vegetation or tree mod
 
-1. Import or model trunk + leaf card planes
-2. **Prepare External Mesh for FO4** on trunk
-3. Select leaf cards → **Mesh Helpers → Thicken Flat Planes** → Cross Card, count=2–4
-4. Apply leaf texture with alpha, set alpha clip in material
-5. Select full tree → **Animation → Smart Wind + FO4 Export Prep**
-6. **Mesh Helpers → LOD → Generate LOD Chain** (auto-creates LOD0–3)
-7. **Export Static Mesh (Full Pipeline)**
+1. Import or model your trunk and leaf cards. Use **2. Inspect & Check > Inspect Mesh**.
+2. If the trunk needs prep, use **Game Assets & Library > Prepare External Mesh for FO4**.
+   To thicken leaf planes, use **7. Wind, Rig & Animation > Animation Helpers >
+   Thicken Selected Plane**. Choose Cross Card and a count of 2–4.
+3. For cutouts, apply a leaf alpha texture. Choose **Vegetation (Alpha Clip +
+   Two-Sided)** in stage 5's **Smart Material Setup**.
+4. If needed, create collision under **6. Collision > Generate Collision**.
+5. Select the plant and use **7. Wind, Rig & Animation > Prepare Wind (auto)**.
+6. Use **8. LOD > Generate FO4 LOD Meshes** for distance meshes.
+7. Use **9. Export & Package > Export to Fallout 4 (NIF)** and choose
+   **Vegetation NIF (No New Collision)**.
 
-### C. Static Prop (sign, barrel, furniture, etc.)
+### C. Static prop (sign, barrel, furniture, etc.)
 
-1. Model or import prop
-2. **Prepare External Mesh for FO4**
-3. **Mesh Helpers → Collision → Generate Collision Mesh** (creates UCX_ shape)
-4. Set up material + textures
-5. **Validate Before Export** — fix any warnings
-6. **Export Static Mesh (Full Pipeline)**
+1. Model or import the prop and use **2. Inspect & Check > Inspect Mesh**.
+2. Clean the mesh in stage 3 and set up textures and materials in stages 4 and 5.
+3. Use **6. Collision > Generate Collision** to create a UCX_ collision shape.
+4. Run **9. Export & Package > Check Before Export** and fix the warnings.
+   Then use **Export to Fallout 4 (NIF)**.
 
-### D. NPC / Creature Mesh
+### D. NPC or creature mesh
 
-1. Import mesh (FBX from Daz or OBJ)
-2. **Animation → Import FO4 Skeleton** (or Auto-Rig Mesh panel)
-3. **Prepare External Mesh for FO4** (with Remove Vertex Colors enabled)
-4. Paint weights or **Animation → Auto-Weight Paint**
-5. **Animation → Enforce Bone Limit** (max 4 influences per vertex)
-6. For shape keys: **Export → Export TRI Morphs**
-7. **Export → Export Mesh to NIF**
+1. Import the mesh (FBX from Daz or OBJ). Inspect and prepare the mesh in stages 2 and 3.
+2. Open **7. Wind, Rig & Animation > Animation Helpers**. Use **Import FO4
+   Skeleton** or the **Auto-Rigging (RigNet)** panel.
+3. Paint weights or click **Auto Weight Paint**. Use **Enforce Bone Limit** to
+   cap weights at four bone influences per vertex.
+4. For shape keys, use **9. Export & Package > Export to Fallout 4 > Export .tri Morphs**.
+5. Use **9. Export & Package > Export to Fallout 4 (NIF)**.
 
-### E. Settlement Workshop Item
+### E. Settlement workshop item
 
-1. Model or import prop
-2. **Prepare External Mesh for FO4** + **Generate Collision Mesh**
-3. Open **Settlement Workshop** panel
-4. **Add Snap Points** → **Check Budget**
-5. Set Plugin Name → click category → **Generate Workshop Stubs**
-6. **Export Static Mesh** with output to mod folder
-7. Load .esp in FO4Edit to review records
+1. Model or import the prop. Inspect and clean it, then use **6. Collision >
+   Generate Collision**.
+2. Export the mesh to your mod folder in **9. Export & Package**.
+3. Open **10. Game Data > Settlement Workshop**. Use **Add Snap Points
+   (Auto-Detect)** and **Check Budget** as needed.
+4. Set **Plugin** and click the item's category to generate Workshop stubs.
+   Review the ESP in xEdit.
 
-### F. First Mod From Scratch
+### F. First mod from scratch
 
-1. N key → Fallout 4 tab
-2. **Setup & Status** → check all green ✓ (install PyNifly if needed)
-3. **External Tools** → set tool paths (NVTT, TexConv minimum)
-4. **Game Assets** → set FO4 Data Folder and Mod Output Folder
-5. Model your mesh (or import)
-6. **Prepare External Mesh for FO4**
-7. **Export Static Mesh (Full Pipeline)**
-8. Check output folder — NIF + BGSM ready for mod manager
+1. Open **Setup, Tools & Help > Setup & Status**. Run **Environment Check**
+   and install PyNifly if needed. Set any tool paths under **External Tools**.
+2. Set your game and output paths in **1. Get a Mesh > Game Assets & Library**.
+   Model or import a mesh.
+3. Use **Fallout 4 Tutorial > Start Tutorial > 5.7 Workflow** for stages 2–8.
+4. Export the NIF in stage 9. Use **Export to Fallout 4 > Export Complete Mod
+   Folder** to package a mod folder and check its files.
 
 ---
 
@@ -1224,20 +1277,20 @@ authoring).
 | Problem | Fix |
 |---------|-----|
 | Panel not showing | Press N in 3D Viewport → click "Fallout 4" tab |
-| NIF export fails, PyNifly error | Setup panel → Auto-Install PyNifly |
-| "65535 vertex limit exceeded" | Mesh Helpers → Decimate Mesh or PyMeshLab → Decimate |
-| Non-manifold edge error | Prepare External Mesh (auto-fixes) or PyMeshLab → Repair |
+| NIF export fails, PyNifly error | Setup, Tools & Help > Setup & Status > Install PyNifly (NIF import/export) |
+| "65535 vertex limit exceeded" | 3. Clean, Shape & Reduce > Reduce / Decimate (Smart) |
+| Non-manifold edge error | 3. Clean, Shape & Reduce > Clean / Repair Mesh |
 | DDS conversion fails | External Tools → set NVTT or TexConv path |
 | Mossy Bridge not reachable | Open Mossy desktop app first, then Quick Connect |
 | Mossy LLM timed out (port 5000) | In Mossy desktop app, start the Nemotron/LLM service |
-| Module failed in diagnostics | Diagnostics panel → Auto-Fix Issues |
+| Module failed in diagnostics | Setup, Tools & Help > Setup & Status > Auto-Fix Issues |
 | Texture not showing in Blender | Enable DDS add-on: Edit → Preferences → Add-ons → "DDS" |
 | Wrong scale in-game | Ctrl+A → Apply All Transforms before export |
 | Animation won't export (HKX) | Set ck-cmd path in External Tools; ck-cmd must be compiled |
 | No UV map error | Edit Mode → select all → U → Smart UV Project |
-| Weights wrong after rigging | Animation → Normalize Weights + Enforce Bone Limit |
+| Weights wrong after rigging | 7. Wind, Rig & Animation > Animation Helpers > Normalize Weights and Enforce Bone Limit |
 | Instant-NGP not building | Start Mossy desktop app and run Auto-Fix (Mossy handles CMake) |
-| PyMeshLab not installed | Mesh Tools panel → Install PyMeshLab (auto-downloads) |
+| PyMeshLab not installed | Setup, Tools & Help > Setup & Status > Install MeshLab Simplifier |
 
 ---
 

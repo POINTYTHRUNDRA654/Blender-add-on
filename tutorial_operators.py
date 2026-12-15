@@ -6,7 +6,7 @@ operators.py bundle so they are always available in the UI even if the
 larger operators.py fails to import on a particular Blender build.
 
 The four operators defined here are referenced unconditionally in
-FO4_PT_MainPanel (ui_panels.py lines 234, 239, 242, 243); keeping them
+the Fallout 4 Tutorial panel; keeping them
 in a separate, minimal module prevents the "rna_uiItemO: unknown operator"
 console spam that appears when operators.py fails to load.
 """
@@ -14,6 +14,7 @@ console spam that appears when operators.py fails to load.
 import bpy
 import importlib
 import sys
+from textwrap import wrap
 from bpy.types import Operator
 from bpy.props import EnumProperty, IntProperty
 
@@ -52,56 +53,34 @@ def _get_notification_system():
 # FO4_OT_ShowDetailedSetup  (paged popup wizard)
 # ---------------------------------------------------------------------------
 
-# One entry per setup step shown in the popup.
-# Each tuple: (icon, heading, [lines])
+# Setup comes first, then the same numbered walkthrough shown in the sidebar.
 _SETUP_STEPS = [
-    ('LIGHT_HEMI', "Step 1 – Connect Mossy AI (Recommended First!)", [
-        "Why first? Mossy can guide you through the entire setup process!",
-        "",
-        "1. Download & launch the Mossy desktop app.",
-        "2. Press N in the 3D Viewport to open the sidebar.",
-        "3. Switch to the 'Mossy' tab and click 'Start Server'.",
-        "4. Mossy will auto-connect and help with the remaining steps.",
-        "5. Go to Fallout 4 → Advisor tab to ask Mossy questions.",
+    ('PACKAGE', "Set up the tools you need", [
+        "Press N in the 3D Viewport and open the Fallout 4 tab.",
+        "Open “Setup, Tools & Help” > “Setup & Status”.",
+        "Run “Environment Check” to see what is missing.",
+        "Under Install Tools, use “Install Core Python Dependencies” if prompted.",
+        "Use “Install PyNifly (NIF import/export)” for NIF files on Blender 4.x and 5.x.",
+        "On Blender 3.x, use “Install Niftools (Blender 3.x only)” if needed.",
+        "After installing, save your work, click “Restart Blender” and run “Environment Check” again.",
     ]),
-    ('PACKAGE', "Step 2 – Install Python Dependencies", [
-        "1. Open the 'Setup & Status' tab below the main panel.",
-        "2. Check for any red ✗ marks next to packages.",
-        "3. Click 'Install Core Dependencies' if prompted.",
-        "4. Wait for installation to finish (watch the system console).",
-        "5. Click the 'Restart Blender' button when done.",
-    ]),
-    ('PLUGIN', "Step 3 – Install Niftools", [
-        "For Blender 5.0+:",
-        "  1. In the Setup tab, click 'Install Niftools Add-on'.",
-        "  2. Open Edit → Preferences → Add-ons.",
-        "  3. Enable the 'Allow Legacy Add-ons' checkbox.",
-        "  4. Enable the 'NetImmerse/Gamebryo' add-on.",
-        "  5. Restart Blender.",
-        "",
-        "For Blender 3.6 LTS:",
-        "  1. Download Niftools v0.1.1 for Blender 3.6.",
-        "  2. Edit → Preferences → Add-ons → Install → select .zip.",
-        "  Alternative: Use the FBX export + Cathedral Assets Optimizer.",
-    ]),
-    ('CHECKMARK', "Step 4 – Verify Your Setup", [
-        "1. Open the 'Setup & Status' tab.",
-        "2. Click the 'Environment Check' button.",
-        "3. All items should show green checkmarks.",
-        "4. If anything fails, ask Mossy for help!",
-    ]),
-    ('PLAY', "Step 5 – Start Creating!", [
-        "1. Try the Tutorial System in the main panel.",
-        "2. Explore Mesh Helpers for quick asset creation.",
-        "3. Use AI features: ZoeDepth, TripoSR, Hunyuan3D-2, …",
-        "4. Export to .nif and test in the Creation Kit.",
-        "",
-        "Need help?",
-        "  → Ask Mossy (Fallout 4 → Advisor → Ask Mossy)",
-        "  → Start a Tutorial (Main panel → Start Tutorial)",
-        "  → Read README.md in the add-on directory",
+    ('PLAY', "Start the 5.7 workflow", [
+        "You can read the stages here or follow them alongside your mesh.",
+        "In “Fallout 4 Tutorial”, click “Start Tutorial” and choose 5.7 Workflow.",
+        "Use the arrows to move between steps. Skip steps your asset does not need.",
+        "Mossy is optional. You can use “Advisor” under “2. Inspect & Check” if you connect it.",
     ]),
 ]
+
+
+def _setup_steps():
+    ts = _get_tutorial_system()
+    if ts is None:
+        return _SETUP_STEPS
+    workflow = ts.create_layout_tutorial()
+    return _SETUP_STEPS + [
+        ('FORWARD', step.title, step.description.splitlines()) for step in workflow.steps
+    ]
 
 
 class FO4_OT_ShowDetailedSetup(Operator):
@@ -123,20 +102,22 @@ class FO4_OT_ShowDetailedSetup(Operator):
 
     def draw(self, context):
         layout = self.layout
-        num_pages = len(_SETUP_STEPS)
+        steps = _setup_steps()
+        num_pages = len(steps)
         page = max(0, min(self.page, num_pages - 1))
 
         title_row = layout.row()
         title_row.label(text="Fallout 4 Add-on – Setup Guide", icon='TEXT')
         layout.separator()
 
-        icon, heading, lines = _SETUP_STEPS[page]
+        icon, heading, lines = steps[page]
         box = layout.box()
         box.label(text=heading, icon=icon)
         col = box.column(align=True)
         col.scale_y = 0.85
         for line in lines:
-            col.label(text=line)
+            for part in wrap(line, width=64, break_long_words=False, break_on_hyphens=False):
+                col.label(text=part)
 
         layout.separator()
 
@@ -155,19 +136,15 @@ class FO4_OT_ShowDetailedSetup(Operator):
 
     @staticmethod
     def _print_to_console():
-        bv = bpy.app.version
         print("\n" + "=" * 60)
         print("FALLOUT 4 ADD-ON - COMPLETE SETUP GUIDE")
         print("=" * 60)
-        for _icon, heading, lines in _SETUP_STEPS:
+        for _icon, heading, lines in _setup_steps():
             print("")
             print(heading.upper())
             for line in lines:
                 if line:
                     print(f"  {line}")
-        if bv >= (5, 0, 0):
-            print("")
-            print("  (Blender 5.0+ detected – use 'Install Niftools Add-on')")
         print("")
         print("=" * 60 + "\n")
 
@@ -185,6 +162,7 @@ class FO4_OT_StartTutorial(Operator):
     tutorial_type: EnumProperty(
         name="Tutorial",
         items=[
+            ('layout_570',     "5.7 Workflow",        "Follow the numbered stages from import to export"),
             ('basic_mesh',     "Basic Mesh",         "Learn to create basic meshes"),
             ('textures',       "Textures",            "Learn to setup textures"),
             ('animation',      "Animation",           "Learn to create animations"),
@@ -194,6 +172,7 @@ class FO4_OT_StartTutorial(Operator):
             ('troubleshooting',"Troubleshooting",     "Diagnose and fix common issues"),
             ('vegetation',     "Vegetation & Landscaping",
              "Create optimized vegetation for FO4"),
+            ('creature_rig', "Custom Creature Rig", "Rig and animate a creature from scratch"),
         ]
     )
 
@@ -244,17 +223,17 @@ class FO4_OT_ShowHelp(Operator):
         print("FALLOUT 4 ADD-ON - HELP & TUTORIALS")
         print("=" * 70)
         print("How to use the tutorial system:")
-        print(" 1) Click 'Start Tutorial' and pick a workflow.")
+        print(" 1) Open “Fallout 4 Tutorial” and click “Start Tutorial”. Choose 5.7 Workflow or a specific task.")
         print(" 2) Follow the step description shown in the sidebar.")
         print(" 3) Use the arrow buttons to move between steps.")
-        print(" 4) Run 'Show Detailed Setup Guide' if you are new.")
+        print(" 4) Open “Show Detailed Setup Guide” for setup and the full workflow.")
         print("")
 
         try:
             if ts:
                 active = ts.get_current_tutorial(context)
-                if active:
-                    step = active.get_current_step()
+                step = active.get_current_step() if active else None
+                if step:
                     print(f"Active tutorial: {active.name}")
                     print(
                         f"Step {active.current_step + 1}/{len(active.steps)}: "
@@ -264,7 +243,7 @@ class FO4_OT_ShowHelp(Operator):
                         for line in step.description.splitlines():
                             print(f"  - {line}")
                 else:
-                    print("No active tutorial. Click 'Start Tutorial' to begin.")
+                    print("No active step. Click “Start Tutorial” to begin.")
 
                 if getattr(ts, "TUTORIALS", None):
                     print("")
@@ -278,7 +257,12 @@ class FO4_OT_ShowHelp(Operator):
             print(f"Could not retrieve tutorial info: {e}")
 
         print("")
-        print("More resources: README.md, TUTORIALS.md, HELP_SYSTEM.md")
+        for _icon, heading, lines in _setup_steps():
+            print(heading)
+            for line in lines:
+                print(f"  {line}")
+            print("")
+        print("More resources: README.md and knowledge_base/addon_complete_guide.md")
         print("=" * 70 + "\n")
 
         msg = "Help printed to the system console (Window -> Toggle System Console)"
