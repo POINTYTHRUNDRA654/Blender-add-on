@@ -144,8 +144,12 @@ For game assets, set the Fallout 4 Data path in **1. Get a Mesh > Game Assets & 
 ### Collision tools in stage 6
 
 - **Generate Collision > Auto (from Inspect Mesh)** — solid meshes get
-  exactly the proven Convex Hull rules (one hull per loose piece, mushroom
-  clumps, the stalk-and-blades case with open leaf ends, tree woody core).
+  the proven Convex Hull rules (one hull per separate clump, mushroom
+  stem and cap, the stalk-and-blades case with open leaf ends, tree woody
+  core). When none of those apply and the mesh is 2 to 8 separate closed,
+  chunky solid pieces (for example three bowls in one mesh), Auto gives
+  each piece its own hull, even where one piece sits partly inside
+  another's box. The report names the rule that was used.
   A solid body with leaf cards gets the same rules on the body only: the
   cards are left out of the collision. Cards-only meshes get no new
   collision, like vanilla card plants. The explicit methods (Convex Hull,

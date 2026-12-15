@@ -1765,6 +1765,48 @@ class MeshHelpers:
         return any(w in t for w in words)
 
     @staticmethod
+    def _loose_solid_count(obj, max_pieces=8, min_chunk=0.5):
+        """Auto collision, separate solid pieces (Claude 2026-12-14, Billy's GSFungusbowl03 3-hull collision): number of
+        loose pieces when the mesh is 2..max_pieces pieces that are ALL closed solids (no open edges) and chunky
+        (shortest box side >= min_chunk x longest, world space); else 0. Measured on the proven cases: bowl03 3 pieces,
+        closed, 0.87-0.89 -> yes; Spore06 side shoots (45, thin 0.11-0.29), Spore7 (54), GSFungs01 mushrooms (12),
+        Bush04 (open), spore11 (open), one-piece stalks and trees -> no."""
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bm.transform(obj.matrix_world)
+        size = max(obj.dimensions) if obj.dimensions else 1.0
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=max(size * 1e-4, 1e-6))
+        bm.verts.ensure_lookup_table()
+        seen, count = set(), 0
+        try:
+            for v in bm.verts:
+                if v.index in seen or not v.link_edges:
+                    continue
+                stack, comp, closed = [v], [], True
+                seen.add(v.index)
+                while stack:
+                    x = stack.pop()
+                    comp.append(x.co.copy())
+                    for e in x.link_edges:
+                        if e.is_boundary or e.is_wire:
+                            closed = False
+                        nxt = e.other_vert(x)
+                        if nxt.index not in seen:
+                            seen.add(nxt.index)
+                            stack.append(nxt)
+                if len(comp) < 4:
+                    continue
+                ext = [max(c[i] for c in comp) - min(c[i] for c in comp) for i in range(3)]
+                if not closed or max(ext) <= 0 or min(ext) < min_chunk * max(ext):
+                    return 0
+                count += 1
+                if count > max_pieces:
+                    return 0
+        finally:
+            bm.free()
+        return count if count >= 2 else 0
+
+    @staticmethod
     def _raw_islands(cobj, face_ids=None):
         """Vertex positions of each separate (welded) piece of *cobj*'s mesh, pieces under 4 vertices dropped."""
         bm = bmesh.new()
@@ -2215,7 +2257,7 @@ class MeshHelpers:
 
     @staticmethod
     def add_collision_mesh(obj, simplify_ratio: float = None, collision_type: str = 'DEFAULT',
-                           *, auto_geometry=None, auto_compound_parts=4):
+                           *, auto_geometry=None, auto_compound_parts=4, auto_loose_solids=False):
         """Add a collision mesh for *obj* and return the new object.
 
         ``collision_type`` is one of ``MeshHelpers.COLLISION_TYPES``; meshes marked
@@ -2361,8 +2403,11 @@ class MeshHelpers:
                 _bm.to_mesh(collision_obj.data)
                 _bm.free()
                 collision_obj.data.update()
-                _auto_tag = "Body only (cards excluded) + existing shape rules"
-            auto_geometry = None      # from here on: the proven path, on the body-only copy
+                _auto_tag = "Body-only convex hulls (cards excluded) + existing shape rules"
+            # from here on: the proven path, on the body-only copy. Exception (Claude 2026-12-14): the Auto
+            # loose-solid-pieces case (_loose_solid_count, chosen by the operator) keeps one hull per piece.
+            if not (auto_loose_solids and auto_geometry.body_type == _BT.SOLID_3D):
+                auto_geometry = None
 
         # A mesh made of separate pieces (several plants merged into one
         # object) gets one hull per clump, not one hull around all of them.
@@ -2377,6 +2422,7 @@ class MeshHelpers:
             try:
                 piece_points, auto_method = MeshHelpers._auto_collision_points(
                     obj, collision_obj, auto_geometry, auto_compound_parts)
+                _auto_tag = _auto_tag or auto_method
             except Exception:
                 failed_mesh = collision_obj.data
                 bpy.data.objects.remove(collision_obj, do_unlink=True)

@@ -11661,6 +11661,28 @@ def _run_custom_collision_single(obj, collision_type='BUILDING'):
         return False, (f"Failed to generate custom collision: {str(e)}", False), None
 
 
+_AUTO_RULE_MARKERS = ("fo4_collision_stalk_leaves", "fo4_collision_mushrooms",
+                      "fo4_collision_tree_core", "fo4_collision_arched_split")
+
+
+def _auto_rule_name(obj):
+    """Name the proven Convex-path rule that shaped this collision, from the markers add_collision_mesh sets."""
+    pieces = obj.get("fo4_collision_pieces", 1)
+    if obj.get("fo4_collision_stalk_leaves"):
+        name = "Stalk and blade-root hulls (leaf ends open)"
+    elif obj.get("fo4_collision_mushrooms"):
+        name = "Mushroom stem and cap hulls"
+    elif obj.get("fo4_collision_tree_core"):
+        name = "Tree woody-core hulls (leaves open)"
+    elif pieces > 1:
+        name = "One convex hull per separate clump"
+    else:
+        name = "Convex Hull"
+    if obj.get("fo4_collision_arched_split"):
+        name += " + arched pieces split"
+    return f"{name}, {pieces} hull(s)"
+
+
 def _run_auto_collision_single(obj, collision_type, simplify_ratio, num_parts):
     from .case_ledger import is_flagged
     from .mesh_inspector import BodyType, inspect_mesh
@@ -11679,8 +11701,37 @@ def _run_auto_collision_single(obj, collision_type, simplify_ratio, num_parts):
     # mushroom pieces, tree woody core, arching roots, building skin, loose pieces) - exactly what Convex Hull does
     # today. Auto only adds what the Inspector knows that the old path did not (cards only / body with cards).
     if geometry.body_type != BodyType.SOLID_WITH_CARDS:
+        # Report which proven rule ran (Claude 2026-12-14). The markers are cleared first so a stale one from an
+        # earlier run cannot name the wrong rule; the Convex Hull button itself is unchanged.
+        for _k in _AUTO_RULE_MARKERS:
+            if _k in obj:
+                del obj[_k]
         ok, (msg, warn), _hull = _run_convex_collision_single(obj, simplify_ratio, collision_type)
-        return ok, (f"{case} → existing shape rules (same as Convex Hull). {msg}", warn)
+        rule = _auto_rule_name(obj)
+        # Separate solid pieces (Billy's choice 2026-12-14, GSFungusbowl03: his own collision has one hull per bowl,
+        # the Convex path joins a bowl tucked half into another's box). Only when NO proven rule fired and every
+        # piece is a closed, chunky solid (MeshHelpers._loose_solid_count); the Convex Hull button is unchanged.
+        if ok and not any(obj.get(_k) for _k in _AUTO_RULE_MARKERS):
+            n_solid = mesh_helpers.MeshHelpers._loose_solid_count(obj)
+            if n_solid > obj.get("fo4_collision_pieces", 1):
+                for _c in list(obj.children):
+                    if _c.get("fo4_collision"):
+                        _m = _c.data
+                        bpy.data.objects.remove(_c, do_unlink=True)
+                        if _m is not None and _m.users == 0:
+                            bpy.data.meshes.remove(_m)
+                try:
+                    hull = mesh_helpers.MeshHelpers.add_collision_mesh(
+                        obj, simplify_ratio=simplify_ratio, collision_type=collision_type,
+                        auto_geometry=geometry, auto_compound_parts=num_parts, auto_loose_solids=True)
+                except Exception as exc:
+                    return False, (f"{case}: loose-piece collision failed: {exc}", False)
+                if hull is None:
+                    return False, (f"{case}: loose-piece collision produced no hull", False)
+                count = obj.get("fo4_collision_pieces", 1)
+                method = hull.get("fo4_collision_auto_method", "One convex hull per loose piece")
+                return True, (f"{case} → {method} ({count} hull(s), closed solid pieces)", False)
+        return ok, (f"{case} → existing shape rules (same as Convex Hull): {rule}. {msg}", warn)
 
     try:
         hull = mesh_helpers.MeshHelpers.add_collision_mesh(
@@ -11691,7 +11742,7 @@ def _run_auto_collision_single(obj, collision_type, simplify_ratio, num_parts):
     if hull is None:
         return False, (f"{case}: collision generation produced no hull", False)
     count = obj.get("fo4_collision_pieces", 1)
-    method = hull.get("fo4_collision_auto_method", "Body only (cards excluded) + existing shape rules")
+    method = hull.get("fo4_collision_auto_method", "Body-only convex hulls (cards excluded) + existing shape rules")
     return True, (f"{case} → {method} ({count} hull(s))", False)
 
 
