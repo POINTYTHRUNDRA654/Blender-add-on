@@ -69,24 +69,12 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         # ── Asset-path status banner ─────────────────────────────────────────
         _draw_game_path_box(layout, context)
 
-        # Create from a reference image — two paths depending on what the
-        # source actually needs to be: a flat billboard/leaf-card (cheap,
-        # matches the real FO4 LOD-billboard/leaf-card convention for
-        # anything genuinely flat), or a full AI 3D reconstruction (for
-        # trunks/stems/anything with real depth).
+        # Create from a reference image (front door lives in 1. Get a Mesh)
         box = layout.box()
         box.label(text="Create From Reference Image", icon='IMAGE_DATA')
         sub = box.column(align=True)
         sub.scale_y = 0.75
-        sub.label(text="Flat foliage/billboards/signage → Plane", icon='INFO')
-        sub.label(text="Trunks/props with real depth → 3D Mesh (AI)", icon='INFO')
-        box.separator()
-        row = box.row()
-        row.scale_y = 1.2
-        row.operator("fo4.image_to_plane_fo4", text="Image → Plane", icon='MESH_PLANE')
-        row = box.row()
-        row.scale_y = 1.2
-        row.operator("fo4.image_to_mesh_fo4", text="Image → 3D Mesh (AI)", icon='MESH_MONKEY')
+        sub.label(text="Use 1. Get a Mesh above for Image → Plane / 3D Mesh (AI).", icon='INFO')
 
         # Import & Retopologize (AI-generated meshes: Meshy, etc.)
         box = layout.box()

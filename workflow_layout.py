@@ -19,7 +19,12 @@ CATEGORY = "Fallout 4"
 # (stage idname, label, bl_order, closed, main buttons [(operator idname, text, icon)], hint)
 STAGES = [
     ("FO4_PT_stage_1_get_mesh", "1. Get a Mesh (Import / Generate)", 1, True,
-     [], "Import a NIF/GLB/FBX/OBJ or generate one (Image to Mesh, Hunyuan3D, Shap-E...)."),
+     [("fo4.import_fo4_asset_file", "Import Mesh / NIF / Texture", 'IMPORT'),
+      ("fo4.batch_import_nifs", "Batch Import NIFs...", 'DOCUMENTS'),
+      ("fo4.generate_mesh_from_image_ai", "Generate 3D Mesh (AI / Image)", 'MESH_ICOSPHERE'),
+      ("fo4.image_to_plane_fo4", "Image → FO4 Plane / Leaf Card", 'MESH_PLANE'),
+      ("fo4.add_reference_object", "Add Scale Reference", 'EMPTY_AXIS')],
+     "One front door for NIF/FBX/OBJ/GLB/SMD/Unity/Unreal import & AI mesh generation."),
     ("FO4_PT_stage_2_inspect", "2. Inspect & Check", 2, False,
      [("fo4.inspect_mesh", "Inspect Mesh", 'VIEWZOOM'),
       ("fo4.export_case_report", "Save Case Report", 'FILE_TICK')], "See what kind of mesh this is and what needs fixing."),

@@ -296,6 +296,40 @@ class FO4_OT_GenerateMeshFromImageAI(Operator):
     bl_label = "Generate from Image (AI)"
     bl_options = {'REGISTER', 'UNDO'}
     
+    generator: EnumProperty(
+        name="Generator",
+        description="Unified Stage 1 AI / Image-to-3D front door — choose which engine to run",
+        items=[
+            ('HUNYUAN3D_IMAGE', "Hunyuan3D-2 (Image → 3D)",
+             "Generate a full 3D mesh from an image using Hunyuan3D-2"),
+            ('HUNYUAN3D_TEXT', "Hunyuan3D-2 (Text → 3D)",
+             "Generate a full 3D mesh from a text prompt using Hunyuan3D-2"),
+            ('MOSSY_TRIPOSR', "Image → FO4 Mesh (Mossy / TripoSR)",
+             "Convert an image into a triangulated, FO4-capped mesh via Mossy or local TripoSR"),
+            ('LEAF_PLANE', "Image → FO4 Plane / Leaf Card",
+             "Create a flat or cross-card alpha-cutout foliage plane from an image"),
+            ('HEIGHTMAP', "Image → Height Map Mesh",
+             "Create a displaced mesh from a grayscale height image"),
+            ('ZOEDEPTH', "Depth Estimation (ZoeDepth)",
+             "Estimate depth from an RGB image and build a mesh"),
+            ('TRIPOSR_LIGHT', "TripoSR Light (Image → 3D)",
+             "Fast local TripoSR Light image-to-3D generation"),
+            ('SHAP_E_TEXT', "Shap-E (Text → 3D)",
+             "Generate 3D mesh from scene Shap-E text prompt"),
+            ('SHAP_E_IMAGE', "Shap-E (Image → 3D)",
+             "Generate 3D mesh from scene Shap-E image path"),
+            ('POINT_E_TEXT', "Point-E (Text → Point Cloud)",
+             "Generate point cloud / mesh from scene Point-E text prompt"),
+            ('POINT_E_IMAGE', "Point-E (Image → Point Cloud)",
+             "Generate point cloud / mesh from scene Point-E image path"),
+        ],
+        default='HUNYUAN3D_IMAGE',
+    )
+    prompt: StringProperty(
+        name="Text Prompt",
+        description="Text description (used by Text → 3D generators)",
+        default="",
+    )
     filepath: StringProperty(subtype='FILE_PATH')
 
     filter_glob: StringProperty(
@@ -312,6 +346,28 @@ class FO4_OT_GenerateMeshFromImageAI(Operator):
     )
     
     def execute(self, context):
+        gen = self.generator
+        if gen == 'HUNYUAN3D_TEXT':
+            return bpy.ops.fo4.generate_mesh_from_text(prompt=self.prompt, resolution=self.resolution)
+        if gen == 'MOSSY_TRIPOSR':
+            return bpy.ops.fo4.image_to_mesh_fo4(filepath=self.filepath)
+        if gen == 'LEAF_PLANE':
+            return bpy.ops.fo4.image_to_plane_fo4(filepath=self.filepath)
+        if gen == 'HEIGHTMAP':
+            return bpy.ops.fo4.image_to_mesh(filepath=self.filepath)
+        if gen == 'ZOEDEPTH':
+            return bpy.ops.fo4.estimate_depth(filepath=self.filepath)
+        if gen == 'TRIPOSR_LIGHT':
+            return bpy.ops.fo4.generate_triposr_light(image_path=self.filepath)
+        if gen == 'SHAP_E_TEXT':
+            return bpy.ops.fo4.generate_shap_e_text()
+        if gen == 'SHAP_E_IMAGE':
+            return bpy.ops.fo4.generate_shap_e_image()
+        if gen == 'POINT_E_TEXT':
+            return bpy.ops.fo4.generate_point_e_text()
+        if gen == 'POINT_E_IMAGE':
+            return bpy.ops.fo4.generate_point_e_image()
+
         # Check if Hunyuan3D is available
         if not hunyuan3d_helpers.Hunyuan3DHelpers.is_available():
             self.report({'ERROR'}, "Hunyuan3D-2 not available")

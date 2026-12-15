@@ -10341,6 +10341,28 @@ class FO4_OT_ImportFO4AssetFile(Operator):
     )
     bl_options = {'REGISTER', 'UNDO'}
 
+    import_mode: EnumProperty(
+        name="Import Mode",
+        description="Import a single asset file or route to a specialized format/engine importer",
+        items=[
+            ('FILE', "Single File (NIF / FBX / OBJ / GLB / Texture)",
+             "Import a NIF (auto-scaled to metres), FBX, OBJ, GLB/GLTF, or texture file"),
+            ('BATCH_NIF', "Batch Import NIFs",
+             "Open multi-file browser to import several NIF files at once"),
+            ('SMD', "Import SMD (Source Engine)",
+             "Import Studiomdl (.smd) mesh/skeleton/animation"),
+            ('UNITY', "Import Unity Asset",
+             "Search and import from the configured Unity assets folder"),
+            ('UNREAL', "Import Unreal Asset",
+             "Search and import from the configured Unreal assets folder"),
+        ],
+        default='FILE',
+    )
+    search_query: StringProperty(
+        name="Search",
+        description="Optional asset name search (used for Unity/Unreal modes)",
+        default="",
+    )
     filepath: StringProperty(
         name="File Path",
         description="Path to the asset file to import",
@@ -10353,6 +10375,15 @@ class FO4_OT_ImportFO4AssetFile(Operator):
 
     def execute(self, context):
         import os
+
+        if self.import_mode == 'BATCH_NIF':
+            return bpy.ops.fo4.batch_import_nifs('INVOKE_DEFAULT')
+        if self.import_mode == 'SMD':
+            return bpy.ops.fo4.import_smd('INVOKE_DEFAULT')
+        if self.import_mode == 'UNITY':
+            return bpy.ops.fo4.import_unity_asset(search_query=self.search_query)
+        if self.import_mode == 'UNREAL':
+            return bpy.ops.fo4.import_unreal_asset(search_query=self.search_query)
 
         if not self.filepath:
             self.report({'ERROR'}, "No file selected")
@@ -10889,6 +10920,50 @@ class FO4_OT_BrowseUnityAssets(Operator):
         return {'FINISHED'}
 
 
+def _import_third_party_mesh_file(path, allow_ue_hint: bool = False):
+    """Shared importer for Unity/Unreal mesh files (FBX/OBJ/GLTF/GLB/DAE) with
+    real before/after scene-object verification. Returns ``(ok, message)``.
+    """
+    ext = path.suffix.lower()
+    before = set(bpy.context.scene.objects)
+
+    def _added():
+        return [o for o in bpy.context.scene.objects if o not in before]
+
+    if ext == ".fbx" and _op_exists("import_scene.fbx"):
+        result = bpy.ops.import_scene.fbx(filepath=str(path))
+        if 'CANCELLED' in set(result or ()) or not _added():
+            return False, f"FBX import did not add anything (result={result!r})"
+        return True, "Imported FBX via Blender importer"
+    if ext == ".obj" and (_op_exists("wm.obj_import") or _op_exists("import_scene.obj")):
+        if _op_exists("wm.obj_import"):
+            result = bpy.ops.wm.obj_import(filepath=str(path))
+        else:
+            result = bpy.ops.import_scene.obj(filepath=str(path))
+        if 'CANCELLED' in set(result or ()) or not _added():
+            return False, f"OBJ import did not add anything (result={result!r})"
+        return True, "Imported OBJ via Blender importer"
+    if ext in (".gltf", ".glb") and _op_exists("import_scene.gltf"):
+        result = bpy.ops.import_scene.gltf(filepath=str(path))
+        if 'CANCELLED' in set(result or ()) or not _added():
+            return False, f"GLTF import did not add anything (result={result!r})"
+        return True, "Imported GLTF via Blender importer"
+    if ext == ".dae" and _op_exists("wm.collada_import"):
+        result = bpy.ops.wm.collada_import(filepath=str(path))
+        if 'CANCELLED' in set(result or ()) or not _added():
+            return False, f"DAE import did not add anything (result={result!r})"
+        return True, "Imported DAE via Blender importer"
+    if ext == ".dae":
+        return False, (f"Blender {bpy.app.version_string} cannot import Collada (.dae): Blender 5.0 "
+                       f"removed it. Convert {path.name} to FBX or glTF first, then import that.")
+    if allow_ue_hint and ext in (".uasset", ".psk", ".pskx", ".usd"):
+        return False, (
+            f"{ext.upper()} requires UE extraction (UModel/FModel/UE export). "
+            f"Convert to FBX/OBJ/GLTF then re-run import. Source: {path}"
+        )
+    return False, f"Unsupported format {ext}; import manually from {path}"
+
+
 class FO4_OT_ImportUnityAsset(Operator):
     """Deep-scan Unity assets folder, search, and import into Blender."""
     bl_idname = "fo4.import_unity_asset"
@@ -10940,46 +11015,7 @@ class FO4_OT_ImportUnityAsset(Operator):
         return results[0], None
 
     def _import_asset_file(self, path):
-        # bpy.ops calls don't raise when the operator declines to run (bad
-        # file, wrong context) -- they return {'CANCELLED'}, never an
-        # exception. These branches used to return True unconditionally as
-        # long as the call itself didn't throw, which would report a
-        # declined import as successful. Use a before/after object-count
-        # diff (same pattern as FO4_OT_ImportFO4AssetFile's NIF branch) to
-        # confirm something actually landed in the scene.
-        ext = path.suffix.lower()
-        before = set(bpy.context.scene.objects)
-
-        def _added():
-            return [o for o in bpy.context.scene.objects if o not in before]
-
-        if ext == ".fbx" and _op_exists("import_scene.fbx"):
-            result = bpy.ops.import_scene.fbx(filepath=str(path))
-            if 'CANCELLED' in set(result or ()) or not _added():
-                return False, f"FBX import did not add anything (result={result!r})"
-            return True, "Imported FBX via Blender importer"
-        if ext == ".obj" and (_op_exists("wm.obj_import") or _op_exists("import_scene.obj")):
-            if _op_exists("wm.obj_import"):
-                result = bpy.ops.wm.obj_import(filepath=str(path))
-            else:
-                result = bpy.ops.import_scene.obj(filepath=str(path))
-            if 'CANCELLED' in set(result or ()) or not _added():
-                return False, f"OBJ import did not add anything (result={result!r})"
-            return True, "Imported OBJ via Blender importer"
-        if ext in (".gltf", ".glb") and _op_exists("import_scene.gltf"):
-            result = bpy.ops.import_scene.gltf(filepath=str(path))
-            if 'CANCELLED' in set(result or ()) or not _added():
-                return False, f"GLTF import did not add anything (result={result!r})"
-            return True, "Imported GLTF via Blender importer"
-        if ext == ".dae" and _op_exists("wm.collada_import"):
-            result = bpy.ops.wm.collada_import(filepath=str(path))
-            if 'CANCELLED' in set(result or ()) or not _added():
-                return False, f"DAE import did not add anything (result={result!r})"
-            return True, "Imported DAE via Blender importer"
-        if ext == ".dae":
-            return False, (f"Blender {bpy.app.version_string} cannot import Collada (.dae): Blender 5.0 "
-                           f"removed it. Convert {path.name} to FBX or glTF first, then import that.")
-        return False, f"Unsupported format {ext}; import manually from {path}"
+        return _import_third_party_mesh_file(path, allow_ue_hint=False)
 
     def execute(self, context):
         asset, err = self._pick_asset()
@@ -11102,51 +11138,7 @@ class FO4_OT_ImportUnrealAsset(Operator):
         return results[0], None
 
     def _import_asset_file(self, path, asset_type: str):
-        # See FO4_OT_ImportUnityAsset._import_asset_file -- same fix, same
-        # reason: bpy.ops calls don't raise on a declined import, they
-        # return {'CANCELLED'}, so these used to report success unconditionally.
-        ext = path.suffix.lower()
-        before = set(bpy.context.scene.objects)
-
-        def _added():
-            return [o for o in bpy.context.scene.objects if o not in before]
-
-        # Common mesh formats
-        if ext == ".fbx" and _op_exists("import_scene.fbx"):
-            result = bpy.ops.import_scene.fbx(filepath=str(path))
-            if 'CANCELLED' in set(result or ()) or not _added():
-                return False, f"FBX import did not add anything (result={result!r})"
-            return True, "Imported FBX via Blender importer"
-        if ext == ".obj" and (_op_exists("wm.obj_import") or _op_exists("import_scene.obj")):
-            if _op_exists("wm.obj_import"):
-                result = bpy.ops.wm.obj_import(filepath=str(path))
-            else:
-                result = bpy.ops.import_scene.obj(filepath=str(path))
-            if 'CANCELLED' in set(result or ()) or not _added():
-                return False, f"OBJ import did not add anything (result={result!r})"
-            return True, "Imported OBJ via Blender importer"
-        if ext in (".gltf", ".glb") and _op_exists("import_scene.gltf"):
-            result = bpy.ops.import_scene.gltf(filepath=str(path))
-            if 'CANCELLED' in set(result or ()) or not _added():
-                return False, f"GLTF import did not add anything (result={result!r})"
-            return True, "Imported GLTF via Blender importer"
-        if ext == ".dae" and _op_exists("wm.collada_import"):
-            result = bpy.ops.wm.collada_import(filepath=str(path))
-            if 'CANCELLED' in set(result or ()) or not _added():
-                return False, f"DAE import did not add anything (result={result!r})"
-            return True, "Imported DAE via Blender importer"
-        if ext == ".dae":
-            return False, (f"Blender {bpy.app.version_string} cannot import Collada (.dae): Blender 5.0 "
-                           f"removed it. Convert {path.name} to FBX or glTF first, then import that.")
-
-        # UE-specific formats: inform user to extract first
-        if ext in (".uasset", ".psk", ".pskx", ".usd"):
-            return False, (
-                f"{ext.upper()} requires UE extraction (UModel/FModel/UE export). "
-                f"Convert to FBX/OBJ/GLTF then re-run import. Source: {path}"
-            )
-
-        return False, f"Unsupported format {ext}; import manually from {path}"
+        return _import_third_party_mesh_file(path, allow_ue_hint=True)
 
     def execute(self, context):
         asset, err = self._pick_asset()

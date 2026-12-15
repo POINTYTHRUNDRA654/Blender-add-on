@@ -931,22 +931,14 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         """Draw the shared Game Asset Paths section inside the Mesh panel."""
         _draw_game_path_box(layout, context)
 
-        # ── Scan + Import buttons ─────────────────────────────────────────
+        # ── Import / Library pointer (handled in 1. Get a Mesh) ───────────
         action_box = layout.box()
-        action_row = action_box.row(align=True)
-        action_row.operator(
-            "fo4.scan_asset_library",
-            text="Scan / Refresh",
-            icon='FILE_REFRESH',
-        )
-        action_row.operator(
-            "fo4.import_fo4_asset_file",
-            text="Import Asset",
-            icon='IMPORT',
-        )
+        imp_note = action_box.column(align=True)
+        imp_note.scale_y = 0.78
+        imp_note.label(text="Import & Asset Library: use 1. Get a Mesh above.", icon='INFO')
 
         # ── Third-party mesh conversion ───────────────────────────────────
-        action_box.separator()
+        action_box.separator(factor=0.3)
         conv_row = action_box.row()
         conv_row.enabled = bool(has_mesh)
         conv_row.operator(
@@ -1425,31 +1417,18 @@ class FO4_PT_ImageToMeshPanel(_FO4SubPanel):
         hint.label(text="MC Resolution ↓ = fewer polys  |  ↑ = more detail (slower)", icon='DOT')
         hint.label(text="Auto-Decimate runs Smart Decimate after every generation", icon='DOT')
 
-        # One-click decimate button - always visible so users can fix any mesh
-        dec_row = q_box.row(align=True)
-        dec_row.enabled = bool(obj and obj.type == 'MESH')
-        dec_row.scale_y = 1.3
-        dec_row.operator("fo4.decimate_to_fo4", text="Decimate to FO4 Target", icon='MOD_DECIM')
+        # Decimation now lives in Stage 3 (Clean, Shape & Reduce)
+        dec_note = q_box.column(align=True)
+        dec_note.scale_y = 0.78
+        dec_note.label(text="Reduce poly count: 3. Clean, Shape & Reduce → Reduce / Decimate.", icon='INFO')
 
-        # ── Hunyuan3D-2 (primary AI image-to-3D) ─────────────────────────────
+        # ── Hunyuan3D-2 (front door lives in 1. Get a Mesh above) ────────
         layout.separator()
         hun_box = layout.box()
         hun_box.label(text="Hunyuan3D-2  —  Image to 3D (AI)", icon='MESH_ICOSPHERE')
-        if hunyuan3d_helpers and hasattr(hunyuan3d_helpers, "get_cached_availability"):
-            hun_ok, hun_msg = hunyuan3d_helpers.get_cached_availability()
-        elif hunyuan3d_helpers and hasattr(hunyuan3d_helpers, "check_hunyuan3d_availability"):
-            hun_ok, hun_msg = hunyuan3d_helpers.check_hunyuan3d_availability()
-        else:
-            hun_ok, hun_msg = False, "hunyuan3d_helpers not loaded"
-        if hun_ok:
-            hun_box.label(text="Ready ✓", icon='CHECKMARK')
-        else:
-            hun_box.label(text="Not available — install from Setup & Status", icon='ERROR')
-        row = hun_box.row()
-        row.enabled = bool(hun_ok)
-        row.scale_y = 1.5
-        row.operator("fo4.generate_mesh_from_image_ai",
-                     text="Generate from Image", icon='MESH_ICOSPHERE')
+        hun_col = hun_box.column(align=True)
+        hun_col.scale_y = 0.78
+        hun_col.label(text="Use 1. Get a Mesh → Generate 3D Mesh (AI / Image) above.", icon='INFO')
 
         layout.separator()
         box = layout.box()
@@ -1578,6 +1557,8 @@ class FO4_PT_SetupAIHunyuan3D(_FO4SubPanel):
         # Check cached Hunyuan3D status (avoid heavy imports in draw)
         if hunyuan3d_helpers and hasattr(hunyuan3d_helpers, "get_cached_availability"):
             hun_status, hun_msg = hunyuan3d_helpers.get_cached_availability()
+        elif hunyuan3d_helpers and hasattr(hunyuan3d_helpers, "check_hunyuan3d_availability"):
+            hun_status, hun_msg = hunyuan3d_helpers.check_hunyuan3d_availability()
         else:
             hun_status, hun_msg = None, "Hunyuan3D-2 status unavailable"
 
@@ -2874,13 +2855,11 @@ class FO4_PT_ExportPanel(_FO4SubPanel):
         obj = context.active_object
         has_mesh = bool(obj and obj.type == 'MESH')
 
-        # ── PyNifly quick-access import/export ───────────────────────────────
+        # ── NIF Import pointer (handled in 1. Get a Mesh) ────────────────────
         imp_box = layout.box()
-        imp_row = imp_box.row(align=True)
-        imp_row.label(text="NIF Import/Export (PyNifly):", icon='FILE')
-        imp_row2 = imp_box.row(align=True)
-        imp_op = imp_row2.operator("wm.call_menu", text="Import NIF…", icon='IMPORT')
-        imp_op.name = "TOPBAR_MT_file_import"
+        imp_col = imp_box.column(align=True)
+        imp_col.scale_y = 0.78
+        imp_col.label(text="Import NIF / FBX / OBJ / GLB: use 1. Get a Mesh above.", icon='INFO')
 
         # ── Fallout 4 game version ────────────────────────────────────────────
         ver_box = layout.box()
