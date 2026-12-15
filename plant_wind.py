@@ -24,6 +24,15 @@ def classify_wind(obj, plant_type, axis, invert, reference_nif):
     return inspect_mesh(obj, details=False, source="wind")
 
 
+# Highest wind of a solid 3D plant (case SOLID_3D). Was 0.51 (vanilla plant
+# median). Billy, 2026-12-15, in game on GSGlowPlant07 with the still-base ramp:
+# when the wind picks up it moves too much and the inside pokes out through
+# the outside for a moment; asked for about half. Thick modelled parts have no
+# give like a thin card, so they get half (0.255 = 65/255). Cards and mixed
+# plants keep their own values.
+SOLID_3D_WIND_MAX = .255
+
+
 def geometry_weights(result, coordinates, base_anchor):
     """Return new per-vertex weights, or None to use the classic rules."""
     vertices = np.asarray(coordinates)
@@ -35,13 +44,13 @@ def geometry_weights(result, coordinates, base_anchor):
         return None, CARD_NOTE if result.body_type == BodyType.CARDS_ONLY else ""
     if result.body_type == BodyType.SOLID_3D:
         t = ((vertices[:, 2] - low[2]) / height - base_anchor) / (1 - base_anchor)
-        weights = .51 * _smooth(t)
+        weights = SOLID_3D_WIND_MAX * _smooth(t)
         # Small disconnected bulbs or studs move together at one height.
         for patch in result.patches:
             ix = list(patch.vertices)
             if (np.linalg.norm(np.ptp(vertices[ix], axis=0)) <= .06 * height
                     and np.all(t[ix] > 0)):
-                weights[ix] = .51 * _smooth(t[ix].min())
+                weights[ix] = SOLID_3D_WIND_MAX * _smooth(t[ix].min())
         return weights, SOLID_NOTE
     if result.body_type == BodyType.SOLID_WITH_CARDS:
         from mathutils.kdtree import KDTree
