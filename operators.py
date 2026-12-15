@@ -8500,7 +8500,7 @@ def _reimport_from_external_uv_tool(context, obj, tool_key, tool_label):
     exchange_path = obj.get("fo4_uv_exchange_path")
     exchange_tool = obj.get("fo4_uv_exchange_tool")
     if not exchange_path:
-        return False, f"'{obj.name}' was never sent to {tool_label} -- run 'Open in {tool_label}' first."
+        return False, f"'{obj.name}' was never sent to {tool_label} -- run 'Open in External UV Tool > {tool_label}' first."
     if exchange_tool != tool_key:
         return False, (
             f"'{obj.name}' was last sent to a different external tool "
@@ -8508,7 +8508,7 @@ def _reimport_from_external_uv_tool(context, obj, tool_key, tool_label):
             f"'Open in {tool_label}' first so the paths match."
         )
     if not os.path.isfile(exchange_path):
-        return False, f"Exchange file not found: {exchange_path} -- run 'Open in {tool_label}' again."
+        return False, f"Exchange file not found: {exchange_path} -- run 'Open in External UV Tool > {tool_label}' again."
 
     prev_materials = list(obj.data.materials)
     prev_mesh_name = obj.data.name

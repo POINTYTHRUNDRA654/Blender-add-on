@@ -1182,8 +1182,7 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
         row.operator("fo4.unwrap_selected_faces", text="Unwrap Selected", icon='UV_SYNC_SELECT')
         row = uv_box.row(align=True)
         row.enabled = bool(has_mesh)
-        row.operator("fo4.re_unwrap_uv", text="Re-Unwrap UV", icon='UV_SYNC_SELECT')
-        row.operator("fo4.optimize_uvs", text="Pack Islands", icon='UV_FACESEL')
+        row.operator_menu_enum("fo4.unwrap_or_pack_uvs", "action", text="Re-Unwrap / Pack UVs", icon='UV_SYNC_SELECT')
         row = uv_box.row()
         row.enabled = bool(has_mesh)
         row.operator("fo4.open_uv_editing", text="Edit UV Map", icon='UV_ISLANDSEL')
@@ -1192,10 +1191,7 @@ class FO4_PT_TexturePanel(_FO4SubPanel):
         uv_box.label(text="External UV Tools (optional):", icon='FORWARD')
         row = uv_box.row(align=True)
         row.enabled = bool(has_mesh)
-        row.operator("fo4.open_in_unwrap3d", text="Open in Unwrap3D", icon='UV_DATA')
-        row = uv_box.row(align=True)
-        row.enabled = bool(has_mesh)
-        row.operator("fo4.open_in_packerio", text="Open in Packer-IO", icon='UV_DATA')
+        row.operator_menu_enum("fo4.open_external_uv_tool", "tool", text="Open in External UV Tool", icon='UV_DATA')
         row = uv_box.row()
         row.enabled = bool(has_mesh)
         row.operator_menu_enum("fo4.reimport_external_uvs", "source",
@@ -1434,29 +1430,15 @@ class FO4_PT_ImageToMeshPanel(_FO4SubPanel):
         row.operator("fo4.bake_triposr_textures", text="Bake TripoSR Textures", icon='RENDER_STILL')
         row = triposr_box.row()
         row.enabled = bool(triposr_available)
-        row.operator("fo4.use_pythonic_triposr", text="Use Pythonic TripoSR", icon='SCRIPT')
-        row = triposr_box.row()
-        row.enabled = bool(triposr_available)
         row.operator("fo4.generate_from_stereo", text="Generate from Stereo Images", icon='CAMERA_STEREO')
 
         # TripoSR variant checks
         checks_box = triposr_box.box()
         checks_box.label(text="Check Variants:", icon='SYSTEM')
-        row = checks_box.row(align=True)
-        row.operator("fo4.check_triposr_light", text="Light", icon='CHECKMARK')
-        row.operator("fo4.check_triposr_bake", text="Bake", icon='CHECKMARK')
-        row = checks_box.row(align=True)
-        row.operator("fo4.check_triposr_texture_gen", text="Texture Gen", icon='CHECKMARK')
-        row.operator("fo4.check_pythonic_triposr", text="Pythonic", icon='CHECKMARK')
-        row = checks_box.row(align=True)
-        row.operator("fo4.check_starxsky_triposr", text="StarxSky", icon='CHECKMARK')
-        row.operator("fo4.check_stereo_triposr", text="Stereo", icon='CHECKMARK')
+        checks_box.operator_menu_enum("fo4.check_triposr_variant", "variant", text="Check TripoSR Variant", icon='CHECKMARK')
 
         # TripoSR info/workflow buttons
-        triposr_box.operator("fo4.show_triposr_workflow", text="Workflow Guide", icon='INFO')
-        triposr_box.operator("fo4.show_triposr_baking_workflow", text="Baking Workflow", icon='INFO')
-        triposr_box.operator("fo4.show_triposr_comparison", text="Compare Variants", icon='LINENUMBERS_ON')
-        triposr_box.operator("fo4.show_all_triposr_variants", text="All 14 Variants", icon='LINENUMBERS_ON')
+        triposr_box.operator_menu_enum("fo4.show_triposr_guide", "guide", text="TripoSR Guides", icon='INFO')
 
         # Instant-NGP section
         layout.separator()
@@ -5024,7 +5006,9 @@ class FO4_PT_TextureGeneratorPanel(_FO4SubPanel):
             for label, desc in presets[i:i+4]:
                 op = _op_props(row, "fo4.set_texture_preset", text=label); op.preset = desc
         go = box.row(); go.scale_y = 1.3
-        go.operator("fo4.generate_texture", text="Generate Texture Set (diffuse + normal + spec)", icon='IMAGE_DATA')
+        go.operator("fo4.generate_texture_set", text="Generate Texture Set (diffuse + normal + spec)", icon='IMAGE_DATA').apply_to_active = bool(getattr(context.scene, "fo4_tex_apply_to_active", False))
+        if hasattr(context.scene, "fo4_tex_apply_to_active"):
+            box.prop(context.scene, "fo4_tex_apply_to_active")
 
 
 class FO4_PT_BatchToolsPanel(_FO4SubPanel):

@@ -159,8 +159,7 @@ MORE_TOOLS = {
         "fo4.check_all_imageto3d", "fo4.suggest_imageto3d_method", "fo4.show_imageto3d_comparison",
         "fo4.import_get3d_mesh", "fo4.optimize_get3d_mesh", "fo4.check_get3d_installation",
         "fo4.learn_from_edits", "fo4.apply_learned_adjustments", "fo4.show_evolution_stats",
-        "fo4.show_hunyuan3d_info", "fo4.show_point_e_info", "fo4.show_shap_e_info",
-        "fo4.show_get3d_info", "fo4.show_gradio_info"],
+],
     "FO4_PT_stage_2_inspect": ["fo4.mossy_analyze_mesh"],
     "FO4_PT_stage_3_clean": [
         "fo4.forget_decimate_source", "fo4.separate_and_thicken_vegetation",
@@ -168,7 +167,7 @@ MORE_TOOLS = {
     "FO4_PT_stage_4_uv_textures": [
         "fo4.align_uv_to_texture", "fo4.detect_flipped_uvs", "fo4.fix_flipped_uv_islands",
         "fo4.normalize_uv_bounds", "fo4.setup_normal_bake", "fo4.setup_ao_bake",
-        "fo4.pipeline_textures", "fo4.generate_and_apply_texture", "fo4.mossy_analyze_textures",
+        "fo4.pipeline_textures", "fo4.mossy_analyze_textures",
         "fo4.copy_krea_preset", "fo4.generate_texture_stylegan2", "fo4.import_stylegan2_texture",
         "fo4.check_stylegan2_installation", "fo4.show_stylegan2_info"],
     "FO4_PT_stage_5_materials": [
@@ -187,7 +186,8 @@ MORE_TOOLS = {
 }
 # Enum pickers drawn as a dropdown in "More tools": stage -> [(operator, enum property, text)]
 MORE_TOOLS_MENUS = {
-    "FO4_PT_stage_1_get_mesh": [("fo4.copy_ai_prompt", "prompt_id", "Copy FO4 AI Prompt")],
+    "FO4_PT_stage_1_get_mesh": [("fo4.copy_ai_prompt", "prompt_id", "Copy FO4 AI Prompt"),
+                                ("fo4.show_ai_mesh_tool_info", "tool", "About an AI Mesh Tool")],
     "FO4_PT_stage_9_export": [
         ("fo4.export_nif_pipeline", "asset_type", "Export NIF (Full Pipeline)"),
         ("fo4.copy_pynif_export_profile", "profile", "Copy PyNifly Export Settings by Type"),
@@ -246,6 +246,21 @@ NOT_DRAWN = {
     "fo4.apply_glow_from_description": "a mode of Apply Glow Effect",
     **{k: _FRONT + ": Generate 3D Mesh / Image to Plane" for k in ("fo4.image_to_mesh_fo4",)},
     "fo4.create_navmesh": _FRONT + ": NavMesh (Generate / Validate / Decimate)",
+    # part A merges 2026-12-15 (one front door, original operator untouched)
+    **{k: "a mode of Re-Unwrap / Pack UVs (fo4.unwrap_or_pack_uvs)" for k in ("fo4.re_unwrap_uv", "fo4.optimize_uvs")},
+    **{k: "a mode of Open in External UV Tool (fo4.open_external_uv_tool)" for k in (
+        "fo4.open_in_unwrap3d", "fo4.open_in_packerio")},
+    **{k: "a mode of Check TripoSR Variant (fo4.check_triposr_variant)" for k in (
+        "fo4.check_triposr_light", "fo4.check_triposr_bake", "fo4.check_triposr_texture_gen",
+        "fo4.check_pythonic_triposr", "fo4.check_starxsky_triposr", "fo4.check_stereo_triposr")},
+    **{k: "a mode of TripoSR Guides (fo4.show_triposr_guide)" for k in (
+        "fo4.show_triposr_workflow", "fo4.show_triposr_baking_workflow", "fo4.show_triposr_comparison",
+        "fo4.show_all_triposr_variants", "fo4.use_pythonic_triposr")},
+    **{k: "a mode of About an AI Mesh Tool (fo4.show_ai_mesh_tool_info)" for k in (
+        "fo4.show_hunyuan3d_info", "fo4.show_get3d_info", "fo4.show_gradio_info", "fo4.show_shap_e_info",
+        "fo4.show_point_e_info")},
+    **{k: "a mode of Generate Texture Set (fo4.generate_texture_set, Apply to active mesh tick box)" for k in (
+        "fo4.generate_texture", "fo4.generate_and_apply_texture")},
     # drawn outside the Fallout 4 tab panels
     "fo4.check_for_update": "drawn in the add-on Preferences (updater box)",
     "fo4.detect_gpus": "drawn by gpu_manager's GPU box",

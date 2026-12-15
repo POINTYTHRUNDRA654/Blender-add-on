@@ -18,7 +18,10 @@ class _ModeOperator:
         try:
             result = operator(call_context, **kwargs)
         except RuntimeError as error:
-            self.report({'ERROR'}, str(error).strip())
+            msg = str(error).strip()
+            while msg.startswith("Error: "):
+                msg = msg[len("Error: "):]
+            self.report({'ERROR'}, msg)
             return {'CANCELLED'}
         if 'RUNNING_MODAL' in result:
             return {'FINISHED'}
@@ -69,12 +72,56 @@ class FO4_OT_BrowseGameAssetSource(_ModeOperator, Operator):
         ],
         default='FO4',
     )
+    # Settings of the three original Browse buttons (they had no dialog; they were set in Adjust Last Operation),
+    # carried through so nothing is hidden behind the front door (Claude 2026-12-15).
+    search_query: StringProperty(name="Search", description="Search for assets by name", default="")
+    fo4_category: EnumProperty(
+        name="Category",
+        items=[
+            ('ALL', "All Assets", "Show all assets"),
+            ('Weapons', "Weapons", "Weapon meshes"),
+            ('Armor', "Armor", "Armor and clothing"),
+            ('Creatures', "Creatures", "Creature models"),
+            ('Furniture', "Furniture", "Furniture and props"),
+            ('Architecture', "Architecture", "Building pieces"),
+        ],
+        default='ALL',
+    )
+    engine_category: EnumProperty(
+        name="Category",
+        items=[
+            ('ALL', "All Assets", "Show all assets"),
+            ('Characters', "Characters", "Character models"),
+            ('Weapons', "Weapons", "Weapon models"),
+            ('Props', "Props", "Props and items"),
+            ('Environment', "Environment", "Environment pieces"),
+            ('Vehicles', "Vehicles", "Vehicle models"),
+        ],
+        default='ALL',
+    )
     _mode_property = "source"
     _targets = {
         'FO4': 'browse_fo4_assets',
         'UNITY': 'browse_unity_assets',
         'UNREAL': 'browse_unreal_assets',
     }
+    bl_options = {'REGISTER'}
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "source")
+        layout.prop(self, "search_query")
+        layout.prop(self, "fo4_category" if self.source == 'FO4' else "engine_category")
+
+    def _browse_settings(self):
+        return {"search_query": self.search_query,
+                "category": self.fo4_category if self.source == 'FO4' else self.engine_category}
+
+    def execute(self, context):
+        return self._dispatch('EXEC_DEFAULT', **self._browse_settings())
+
+    def invoke(self, context, event):
+        return self._dispatch('INVOKE_DEFAULT', **self._browse_settings())
 
 
 class FO4_OT_ReimportExternalUVs(_ModeOperator, Operator):
@@ -303,6 +350,141 @@ class FO4_OT_CreateProceduralSkeleton(_ModeOperator, Operator):
         return self._dispatch('EXEC_DEFAULT', **settings)
 
 
+# ---- Part A merges (Claude 2026-12-15; plan from Antigravity's classification) ----
+# Same pattern as above: the original operators are untouched and keep their own dialogs/settings;
+# the front door only picks which one runs. Targets here have no settings or open their own dialog.
+
+class FO4_OT_UnwrapOrPackUVs(_ModeOperator, Operator):
+    """Re-unwrap the UVs or pack the existing islands (both use the same UV optimiser; each opens its own settings)."""
+
+    bl_idname = "fo4.unwrap_or_pack_uvs"
+    bl_label = "Re-Unwrap / Pack UVs"
+
+    action: EnumProperty(
+        name="Action",
+        items=[
+            ('RE_UNWRAP', "Re-Unwrap UV", "Unwrap the mesh again (2% island margin)"),
+            ('PACK', "Pack Islands", "Keep the seams, pack the islands tighter (1% margin)"),
+        ],
+        default='RE_UNWRAP',
+    )
+    _mode_property = "action"
+    _targets = {'RE_UNWRAP': 're_unwrap_uv', 'PACK': 'optimize_uvs'}
+
+
+class FO4_OT_OpenExternalUVTool(_ModeOperator, Operator):
+    """Export the mesh and open it in an external UV tool (pair: Reimport UVs from External Tool)."""
+
+    bl_idname = "fo4.open_external_uv_tool"
+    bl_label = "Open in External UV Tool"
+
+    tool: EnumProperty(
+        name="Tool",
+        items=[
+            ('UNWRAP3D', "Ultimate Unwrap3D", "Export FBX and open it in Ultimate Unwrap3D"),
+            ('PACKERIO', "Packer-IO", "Export FBX and open it in Packer-IO"),
+        ],
+        default='UNWRAP3D',
+    )
+    _mode_property = "tool"
+    _targets = {'UNWRAP3D': 'open_in_unwrap3d', 'PACKERIO': 'open_in_packerio'}
+
+
+class FO4_OT_CheckTripoSRVariant(_ModeOperator, Operator):
+    """Check whether a TripoSR variant is installed (result in the status bar and System Console)."""
+
+    bl_idname = "fo4.check_triposr_variant"
+    bl_label = "Check TripoSR Variant"
+
+    variant: EnumProperty(
+        name="Variant",
+        items=[
+            ('LIGHT', "TripoSR Light", "Check TripoSR Light"),
+            ('BAKE', "TripoSR-Bake", "Check TripoSR-Bake"),
+            ('TEXTURE_GEN', "TripoSR Texture Gen", "Check TripoSR texture generation"),
+            ('PYTHONIC', "Pythonic TripoSR", "Check Pythonic TripoSR"),
+            ('STARXSKY', "StarxSky TripoSR", "Check StarxSky TripoSR"),
+            ('STEREO', "Stereo TripoSR", "Check Stereo TripoSR"),
+        ],
+        default='LIGHT',
+    )
+    _mode_property = "variant"
+    _targets = {
+        'LIGHT': 'check_triposr_light', 'BAKE': 'check_triposr_bake',
+        'TEXTURE_GEN': 'check_triposr_texture_gen', 'PYTHONIC': 'check_pythonic_triposr',
+        'STARXSKY': 'check_starxsky_triposr', 'STEREO': 'check_stereo_triposr',
+    }
+
+
+class FO4_OT_ShowTripoSRGuide(_ModeOperator, Operator):
+    """Print a TripoSR guide to the System Console."""
+
+    bl_idname = "fo4.show_triposr_guide"
+    bl_label = "TripoSR Guide"
+
+    guide: EnumProperty(
+        name="Guide",
+        items=[
+            ('WORKFLOW', "Workflow Guide", "Complete TripoSR + texture workflow"),
+            ('BAKING', "Baking Workflow", "TripoSR-Bake normal / AO / curvature / height workflow"),
+            ('COMPARE', "Compare Variants", "Which TripoSR variant to use"),
+            ('ALL', "All 14 Variants", "List every tool in the TripoSR family"),
+            ('PYTHONIC', "Use Pythonic TripoSR (API guide)", "Status + Python integration guide for Pythonic TripoSR"),
+        ],
+        default='WORKFLOW',
+    )
+    _mode_property = "guide"
+    _targets = {
+        'WORKFLOW': 'show_triposr_workflow', 'BAKING': 'show_triposr_baking_workflow',
+        'COMPARE': 'show_triposr_comparison', 'ALL': 'show_all_triposr_variants',
+        'PYTHONIC': 'use_pythonic_triposr',
+    }
+
+
+class FO4_OT_ShowAIMeshToolInfo(_ModeOperator, Operator):
+    """Show install / usage information for an AI mesh generator."""
+
+    bl_idname = "fo4.show_ai_mesh_tool_info"
+    bl_label = "About an AI Mesh Tool"
+
+    tool: EnumProperty(
+        name="Tool",
+        items=[
+            ('HUNYUAN3D', "Hunyuan3D-2", "About Hunyuan3D-2"),
+            ('ZOEDEPTH', "ZoeDepth", "About ZoeDepth"),
+            ('GET3D', "NVIDIA GET3D", "About GET3D"),
+            ('GRADIO', "Gradio Web UI", "About the Gradio web interface"),
+            ('SHAP_E', "Shap-E", "About Shap-E"),
+            ('POINT_E', "Point-E", "About Point-E"),
+        ],
+        default='HUNYUAN3D',
+    )
+    _mode_property = "tool"
+    _targets = {
+        'HUNYUAN3D': 'show_hunyuan3d_info', 'ZOEDEPTH': 'show_zoedepth_info', 'GET3D': 'show_get3d_info',
+        'GRADIO': 'show_gradio_info', 'SHAP_E': 'show_shap_e_info', 'POINT_E': 'show_point_e_info',
+    }
+
+
+class FO4_OT_GenerateTextureSet(_ModeOperator, Operator):
+    """Generate a diffuse + normal + specular set from the description; optionally put it on the active mesh."""
+
+    bl_idname = "fo4.generate_texture_set"
+    bl_label = "Generate Texture Set"
+
+    apply_to_active: BoolProperty(
+        name="Apply to Active Mesh",
+        description="Also install the generated maps on the active mesh's material",
+        default=False,
+    )
+
+    def _target(self):
+        return 'generate_and_apply_texture' if self.apply_to_active else 'generate_texture'
+
+    def invoke(self, context, event):
+        return self._dispatch('INVOKE_DEFAULT')
+
+
 _CLASSES = (
     FO4_OT_ChooseGameAssetsPath,
     FO4_OT_BrowseGameAssetSource,
@@ -313,14 +495,30 @@ _CLASSES = (
     FO4_OT_ExportNifPipeline,
     FO4_OT_CreateMeshFromGameAssets,
     FO4_OT_CreateProceduralSkeleton,
+    FO4_OT_UnwrapOrPackUVs,
+    FO4_OT_OpenExternalUVTool,
+    FO4_OT_CheckTripoSRVariant,
+    FO4_OT_ShowTripoSRGuide,
+    FO4_OT_ShowAIMeshToolInfo,
+    FO4_OT_GenerateTextureSet,
 )
 
 
 def register():
     for cls in _CLASSES:
         bpy.utils.register_class(cls)
+    # tick box for Generate Texture Set (2026-12-15); default off = the old Generate Texture behaviour
+    bpy.types.Scene.fo4_tex_apply_to_active = BoolProperty(
+        name="Apply to active mesh",
+        description="After generating, install the maps on the active mesh's material",
+        default=False,
+    )
 
 
 def unregister():
+    try:
+        del bpy.types.Scene.fo4_tex_apply_to_active
+    except Exception:
+        pass
     for cls in reversed(_CLASSES):
         bpy.utils.unregister_class(cls)
