@@ -4544,6 +4544,28 @@ class TestMergedPresetListsInSync(unittest.TestCase):
         self.assertEqual(items, keys, "Advanced BGSM mode list differs from fo4_advanced_materials._PRESETS")
 
 
+class TestNotInstalledPanelsOfferInstall(unittest.TestCase):
+    """2026-12-15 (Billy's walk-through, Gradio panel): an AI panel that says "Not Installed" must draw its own
+    installer button, not only a hint pointing at another panel (the hint was cut off and a dead end)."""
+
+    PANELS = {
+        "FO4_PT_SetupAIGradio": "fo4.install_gradio",
+        "FO4_PT_SetupAIHunyuan3D": "fo4.install_hunyuan3d",
+        "FO4_PT_SetupAIHyMotion": "fo4.install_hymotion",
+        "FO4_PT_SetupAIShapE": "fo4.install_shap_e",
+        "FO4_PT_SetupAIPointE": "fo4.install_point_e",
+    }
+
+    def test_each_panel_draws_its_installer(self):
+        src = open(os.path.join(ADDON_DIR, "ui_panels.py"), encoding="utf-8").read()
+        tree = ast.parse(src)
+        classes = {n.name: ast.get_source_segment(src, n) for n in tree.body if isinstance(n, ast.ClassDef)}
+        for cls, op in self.PANELS.items():
+            self.assertIn(cls, classes, f"{cls} missing from ui_panels.py")
+            self.assertIn(f'"{op}"', classes[cls], f"{cls} says Not Installed but does not draw {op}")
+        self.assertNotIn("Use the 'Install Tools' hub to install.", src)
+
+
 if __name__ == "__main__":
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromModule(sys.modules[__name__])

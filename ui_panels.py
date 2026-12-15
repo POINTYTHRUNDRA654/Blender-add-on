@@ -1512,7 +1512,9 @@ class FO4_PT_SetupAIHunyuan3D(_FO4SubPanel):
         status_box.label(text=hun_msg, icon='INFO')
         status_box.operator("fo4.check_hunyuan3d_status", text="Check Status", icon='FILE_REFRESH')
         if hun_status is not True:
-            status_box.label(text="Use the 'Install Tools' hub to install.", icon='DOT')
+            # 12-15: install right here (same installer as Setup & Status > Install Tools) instead of a dead-end hint
+            status_box.operator("fo4.install_hunyuan3d", text="Install Hunyuan3D-2", icon='IMPORT')
+            status_box.label(text="Also in Setup & Status > Install Tools", icon='DOT')
 
         # Generation operators (enabled only if available)
         box = layout.box()
@@ -1744,7 +1746,9 @@ class FO4_PT_SetupAIGradio(_FO4SubPanel):
                 layout.operator("fo4.start_gradio_server", text="Start Web UI", icon='PLAY')
         else:
             layout.label(text="Gradio: Not Installed ✗", icon='ERROR')
-            layout.label(text="Use the 'Install Tools' hub to install.", icon='INFO')
+            # 12-15: install right here (same installer as Setup & Status > Install Tools) instead of a dead-end hint
+            layout.operator("fo4.install_gradio", text="Install Gradio", icon='IMPORT')
+            layout.label(text="Also in Setup & Status > Install Tools", icon='DOT')
 
         if gradio_available:
             layout.label(text="Open: http://localhost:7860")
@@ -1771,7 +1775,9 @@ class FO4_PT_SetupAIHyMotion(_FO4SubPanel):
             layout.operator("fo4.import_motion_file", text="Import Motion File", icon='IMPORT')
         else:
             layout.label(text="Status: Not Installed ✗", icon='ERROR')
-            layout.label(text="Use the 'Install Tools' hub to install.", icon='INFO')
+            # 12-15: install right here (same installer as Setup & Status > Install Tools) instead of a dead-end hint
+            layout.operator("fo4.install_hymotion", text="Install HY-Motion", icon='IMPORT')
+            layout.label(text="Also in Setup & Status > Install Tools", icon='DOT')
 
 
 class FO4_PT_SetupAIShapE(_FO4SubPanel):
@@ -1815,7 +1821,9 @@ class FO4_PT_SetupAIShapE(_FO4SubPanel):
             export_box.prop(scene, "fo4_shap_e_target_polys")
         elif shap_e_installed is False:
             layout.label(text="Status: Not Installed ✗", icon='ERROR')
-            layout.label(text="Use the 'Install Tools' hub to install.", icon='INFO')
+            # 12-15: install right here (same installer as Setup & Status > Install Tools) instead of a dead-end hint
+            layout.operator("fo4.install_shap_e", text="Install Shap-E", icon='IMPORT')
+            layout.label(text="Also in Setup & Status > Install Tools", icon='DOT')
         else:
             layout.label(text="Status: Not checked", icon='INFO')
             layout.label(text="Click Check Installation to refresh", icon='DOT')
@@ -1867,7 +1875,9 @@ class FO4_PT_SetupAIPointE(_FO4SubPanel):
             export_box.label(text="Only applies with a surface reconstruction method", icon='INFO')
         elif point_e_installed is False:
             layout.label(text="Status: Not Installed ✗", icon='ERROR')
-            layout.label(text="Use the 'Install Tools' hub to install.", icon='INFO')
+            # 12-15: install right here (same installer as Setup & Status > Install Tools) instead of a dead-end hint
+            layout.operator("fo4.install_point_e", text="Install Point-E", icon='IMPORT')
+            layout.label(text="Also in Setup & Status > Install Tools", icon='DOT')
         else:
             layout.label(text="Status: Not checked", icon='INFO')
             layout.label(text="Click Check Installation to refresh", icon='DOT')
