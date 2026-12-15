@@ -5378,7 +5378,18 @@ class FO4_OT_SetCollisionType(Operator):
                 o["fo4_collision_sound"] = sound
             if weight is not None:
                 o["fo4_collision_weight"] = weight
-        self.report({'INFO'}, f"Collision type set to {self.collision_type} on {len(objs)} object(s)")
+        # 12-15 (Billy picked Mushroom and nothing was built): this button only saves the type. Say what it means
+        # and what to press next, instead of a bare "type set" line.
+        if self.collision_type in ('NONE', 'GRASS', 'MUSHROOM'):
+            self.report({'WARNING'},
+                        f"Collision type set to {self.collision_type} on {len(objs)} object(s). "
+                        f"{self.collision_type} means NO collision: nothing is built and the NIF exports without "
+                        f"collision (player walks through it). For a mushroom or plant the player should bump into, "
+                        f"set the type to Vegetation (or Default), then press 6. Collision > Generate Collision.")
+        else:
+            self.report({'INFO'},
+                        f"Collision type set to {self.collision_type} on {len(objs)} object(s). "
+                        f"This only saves the type; build the collision with 6. Collision > Generate Collision.")
         return {'FINISHED'}
 
     def invoke(self, context, event):

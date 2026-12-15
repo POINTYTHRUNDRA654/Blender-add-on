@@ -19,8 +19,11 @@ class MeshHelpers:
         ('TREE', 'Tree', 'Hollow/branching tree collision'),
         ('BUILDING', 'Building', 'Large static structure collision'),
         ('VEGETATION', 'Vegetation', 'Custom collision for trees/bushes that need a collision footprint (simplified convex hull)'),
-        ('GRASS', 'Grass', 'No collision (thin ground-cover vegetation)'),
-        ('MUSHROOM', 'Mushroom', 'No collision (small decorative)'),
+        # 12-15 (Billy picked Mushroom expecting a collision): the labels now say NO collision up front.
+        ('GRASS', 'Grass (no collision)', 'No collision (thin ground-cover vegetation)'),
+        ('MUSHROOM', 'Small Mushroom (no collision)',
+         'No collision: small decorative mushroom the player walks through. For a mushroom the player should '
+         'bump into, choose Vegetation (or Default) instead, then Generate Collision'),
         ('CREATURE', 'Creature', 'Use Havok tools (capsule/convex)')
     ]
     # default simplification per type (used if caller passes None)
