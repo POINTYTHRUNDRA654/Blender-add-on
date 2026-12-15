@@ -136,7 +136,7 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         sub.label(text="Use Stage 8 (LOD → Generate FO4 LOD Meshes) —", icon='INFO')
         sub.label(text="Pipeline — handles LOD1–3, billboard, collision,", icon='INFO')
         sub.label(text="and NIF export together in one step.", icon='INFO')
-        sub.label(text="GRASS / MUSHROOM = no collision (thin foliage)", icon='INFO')
+        sub.label(text="GRASS / small MUSHROOM = no collision; LARGE MUSHROOM = collision", icon='INFO')
         box.separator()
         has_mesh = bool(obj and obj.type == 'MESH')
         if has_mesh:
@@ -204,7 +204,7 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         tips_box.label(text="Workflow Tips (FO4 Vegetation):", icon='INFO')
         tips_box.label(text="1. Create vegetation preset")
         tips_box.label(text="2. Set collision type: VEGETATION or TREE → has collision")
-        tips_box.label(text="   GRASS / MUSHROOM → no collision (thin foliage)")
+        tips_box.label(text="   GRASS / small MUSHROOM → no collision; LARGE MUSHROOM → collision")
         tips_box.label(text="3. 8. LOD → Generate FO4 LOD Meshes (also exports NIFs)")
         tips_box.label(text="   (supports per-object or merged batch + trees/billboards)")
         tips_box.label(text="4. Setup vegetation material (Alpha Clip)")

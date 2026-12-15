@@ -23,8 +23,13 @@ class MeshHelpers:
         ('GRASS', 'Grass (no collision)', 'No collision (thin ground-cover vegetation)'),
         ('MUSHROOM', 'Small Mushroom (no collision)',
          'No collision: small decorative mushroom the player walks through. For a mushroom the player should '
-         'bump into, choose Vegetation (or Default) instead, then Generate Collision'),
-        ('CREATURE', 'Creature', 'Use Havok tools (capsule/convex)')
+         'bump into, choose Large Mushroom instead, then Generate Collision'),
+        ('CREATURE', 'Creature', 'Use Havok tools (capsule/convex)'),
+        # 12-15 (Billy: "our mushrooms are at least as tall as a person or a tree"). Vanilla agrees: the Blasted
+        # Forest fungal trees (1,197-1,832 units) carry collision (survey of F:\FO4 WORKING FLODER, mushroom_collision_survey.py).
+        # Added at the END so the stored index of every older type stays the same.
+        ('MUSHROOM_LARGE', 'Large Mushroom (collision)',
+         'Person-sized to tree-sized mushroom the player bumps into: collision is built (one hull per stem and cap)'),
     ]
     # default simplification per type (used if caller passes None)
     _TYPE_DEFAULT_RATIOS = {
@@ -35,6 +40,7 @@ class MeshHelpers:
         'VEGETATION': 0.1, # very aggressive for organic shapes - produces a simple hull footprint
         'GRASS': 1.0,      # no simplification needed since we skip
         'MUSHROOM': 1.0,
+        'MUSHROOM_LARGE': 0.25,
         'CREATURE': 1.0,   # creatures typically use external physics shapes
         'NONE': 1.0
     }
@@ -48,6 +54,7 @@ class MeshHelpers:
         'VEGETATION': 'wood_hit',
         'GRASS': 'grass_step',
         'MUSHROOM': 'grass_step',
+        'MUSHROOM_LARGE': 'grass_step',
         'CREATURE': 'flesh_hit',
         'NONE': None
     }
@@ -59,6 +66,7 @@ class MeshHelpers:
         'VEGETATION': 'light',
         'GRASS': 'light',
         'MUSHROOM': 'light',
+        'MUSHROOM_LARGE': 'medium',
         'CREATURE': 'variable',
         'NONE': None
     }
@@ -77,6 +85,7 @@ class MeshHelpers:
         'VEGETATION': {'friction': 0.6, 'restitution': 0.15},
         'GRASS':      {'friction': 0.5, 'restitution': 0.05},
         'MUSHROOM':   {'friction': 0.5, 'restitution': 0.1},
+        'MUSHROOM_LARGE': {'friction': 0.6, 'restitution': 0.15},
         'CREATURE':   {'friction': 0.5, 'restitution': 0.2},
         'NONE':       {'friction': 0.5, 'restitution': 0.1},
     }
@@ -97,6 +106,7 @@ class MeshHelpers:
         'VEGETATION': 'Grass',
         'GRASS':      'Grass',
         'MUSHROOM':   'Organic',
+        'MUSHROOM_LARGE': 'Organic',
         'CREATURE':   'ActorSkin',
         'NONE':       'Stone',
     }
@@ -355,6 +365,12 @@ class MeshHelpers:
         if any(w in name for w in ['grass', 'blade', 'fern']):
             return 'GRASS'
         if 'mushroom' in name:
+            # 12-15: a mushroom at least waist-high (64 units) is one the player bumps into -> collision.
+            try:
+                if max(obj.dimensions) >= 64.0:
+                    return 'MUSHROOM_LARGE'
+            except Exception:
+                pass
             return 'MUSHROOM'
         if any(w in name for w in ['npc', 'creature', 'beast', 'character']):
             return 'CREATURE'
@@ -1839,6 +1855,31 @@ class MeshHelpers:
         return out
 
     @staticmethod
+    def _group_overlapping(pieces, pad=0.02):
+        """Join pieces whose bounding boxes overlap (a stem with its own cap) into one point list per group.
+        Added 2026-12-15 for the Large Mushroom type only."""
+        import numpy as np
+        P = [np.asarray(p, dtype=float) for p in pieces]
+        boxes = [(p.min(axis=0), p.max(axis=0)) for p in P]
+        parent = list(range(len(P)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        for i in range(len(P)):
+            for j in range(i + 1, len(P)):
+                (a0, a1), (b0, b1) = boxes[i], boxes[j]
+                tol = pad * max(float((a1 - a0).max()), float((b1 - b0).max()), 1e-6)
+                if np.all(a0 <= b1 + tol) and np.all(b0 <= a1 + tol):
+                    parent[find(i)] = find(j)
+        groups = {}
+        for i in range(len(P)):
+            groups.setdefault(find(i), []).append(P[i])
+        return [np.vstack(g).tolist() for g in groups.values()]
+
+    @staticmethod
     def _mushroom_split(pieces):
         """Split each mushroom-shaped clump into a stem hull and a cap hull.
 
@@ -2473,6 +2514,19 @@ class MeshHelpers:
                 if plants is not None:
                     base = [p.tolist() for p in plants]
                 split, n_split = MeshHelpers._mushroom_split(base)
+                # Added 2026-12-15 (Billy: our mushrooms are person- to tree-sized), Large Mushroom type ONLY: a
+                # hand-built mushroom is often a separate stem + cap whose pieces overlap. Neither piece alone is
+                # mushroom-shaped, so the split above finds nothing and one hull fills the space under the cap.
+                # The plant rule also drops a flat separate cap as a "loose bit", so the stem got a hull and the
+                # cap none (measured on a stem + cap test mushroom: 892 + 844 points -> only the 892-point stem).
+                # Retry on the raw pieces grouped by overlapping boxes (each stem with its own cap), all kept.
+                # Every other type keeps its earlier result.
+                if not n_split and collision_type == 'MUSHROOM_LARGE':
+                    raw = MeshHelpers._raw_islands(collision_obj)
+                    if len(raw) >= 2:
+                        split2, n_split2 = MeshHelpers._mushroom_split(MeshHelpers._group_overlapping(raw))
+                        if n_split2:
+                            split, n_split = split2, n_split2
                 if n_split:
                     piece_points = split
                     obj["fo4_collision_mushrooms"] = n_split

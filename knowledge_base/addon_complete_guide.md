@@ -154,6 +154,14 @@ For game assets, set the Fallout 4 Data path in **1. Get a Mesh > Game Assets & 
 
 ### Collision tools in stage 6
 
+- **Collision type: Small Mushroom vs Large Mushroom** — *Small Mushroom (no
+  collision)* is for little mushrooms the player walks through; nothing is
+  built. *Large Mushroom (collision)* is for person- to tree-sized mushrooms:
+  Generate Collision gives one hull for the stem and one for the cap, so the
+  player can walk under the cap. This works for one-piece mushrooms and for
+  hand-built ones made of a separate stem and cap. A mesh named "mushroom"
+  that is 64 units or taller is set to Large Mushroom automatically.
+
 - **Generate Collision > Auto (from Inspect Mesh)** — solid meshes get
   the proven Convex Hull rules (one hull per separate clump, mushroom
   stem and cap, the stalk-and-blades case with open leaf ends, tree woody

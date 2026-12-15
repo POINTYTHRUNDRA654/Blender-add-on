@@ -5385,7 +5385,7 @@ class FO4_OT_SetCollisionType(Operator):
                         f"Collision type set to {self.collision_type} on {len(objs)} object(s). "
                         f"{self.collision_type} means NO collision: nothing is built and the NIF exports without "
                         f"collision (player walks through it). For a mushroom or plant the player should bump into, "
-                        f"set the type to Vegetation (or Default), then press 6. Collision > Generate Collision.")
+                        f"set the type to Large Mushroom (or Vegetation), then press 6. Collision > Generate Collision.")
         else:
             self.report({'INFO'},
                         f"Collision type set to {self.collision_type} on {len(objs)} object(s). "
@@ -11742,7 +11742,7 @@ def _run_custom_collision_single(obj, collision_type='BUILDING'):
         _plant_words = ("tree", "plant", "bush", "shrub", "fung", "spore", "shroom",
                         "grass", "vine", "briar", "kelp", "flower", "leaf", "stock")
         _is_plant = (
-            str(getattr(obj, "fo4_collision_type", "")).upper() in ("TREE", "VEGETATION", "PLANT", "GRASS", "MUSHROOM")
+            str(getattr(obj, "fo4_collision_type", "")).upper() in ("TREE", "VEGETATION", "PLANT", "GRASS", "MUSHROOM", "MUSHROOM_LARGE")
             or str(getattr(obj, "fo4_mesh_type", "")).upper() in ("TREE", "VEGETATION", "PLANT", "GRASS", "FLORA")
             or bool(obj.vertex_groups.get("Wind"))
             or any(w in obj.name.lower() for w in _plant_words)
