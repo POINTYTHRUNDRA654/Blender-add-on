@@ -131,7 +131,7 @@ class SceneDiagnostics:
     """Main diagnostics engine."""
 
     @staticmethod
-    def run_full_check(scene) -> dict:
+    def run_full_check(scene, objects=None) -> dict:
         """Run all checks on the scene and return a structured report.
 
         Returns
@@ -150,6 +150,14 @@ class SceneDiagnostics:
 
         # Per-object checks
         mesh_objects = [o for o in scene.objects if o.type == 'MESH']
+        # 2026-12-16 (Billy: wind prep on one vine listed 39 errors from the whole scene):
+        # objects= limits the check (and so auto_fix) to the objects a tool worked on; None = whole scene as before.
+        if objects is not None:
+            wanted = {o.name for o in objects}
+            mesh_objects = [o for o in mesh_objects if o.name in wanted]
+        # Hidden Smart Decimate backup copies (collection FO4_DecimateSources) are never exported: never diagnose them.
+        mesh_objects = [o for o in mesh_objects
+                        if not any(c.name == "FO4_DecimateSources" for c in o.users_collection)]
 
         for obj in mesh_objects:
             obj_report = SceneDiagnostics._check_object(obj)
@@ -693,6 +701,12 @@ class SceneDiagnostics:
     def _check_material(obj) -> list[CheckResult]:
         results = []
 
+        # PyNifly collision holders (bhkPhysicsSystem / bhkCollisionObject ...) are exported as collision, not as
+        # visible shapes: they never carry a material (2026-12-16).
+        if obj.name.lower().startswith(("bhkphysicssystem", "bhkcollisionobject", "bhknpcollisionobject")):
+            results.append(CheckResult(OK, "MATERIAL", "PyNifly collision holder - no material needed"))
+            return results
+
         # Has material?
         if not obj.data.materials or all(m is None for m in obj.data.materials):
             results.append(CheckResult(
@@ -729,6 +743,29 @@ class SceneDiagnostics:
             # - PyNifly import format: Image Texture connected to Principled BSDF sockets
             node_names = {n.label or n.name for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE'}
 
+            def _fo4_group_socket_image(socket_name, mat=mat):
+                """PyNifly FO4 import (2026-12-16): image texture (named '<slot>_Texture') wired, possibly through
+                other nodes, into the 'Fallout 4 MTS' shader group's <slot> input. Returns the image node or None."""
+                def up(sock, depth=0):
+                    if depth > 12 or not sock.is_linked:
+                        return None
+                    n = sock.links[0].from_node
+                    if n.type == 'TEX_IMAGE':
+                        return n
+                    for i in n.inputs:
+                        f = up(i, depth + 1)
+                        if f:
+                            return f
+                    return None
+                for node in mat.node_tree.nodes:
+                    if node.type == 'GROUP':
+                        sock = node.inputs.get(socket_name)
+                        if sock is not None and sock.is_linked:
+                            f = up(sock)
+                            if f:
+                                return f
+                return None
+
             def _bsdf_socket_has_image(socket_name, mat=mat):
                 """Return True if a Principled BSDF input socket has an Image Texture wired to it."""
                 for node in mat.node_tree.nodes:
@@ -747,11 +784,16 @@ class SceneDiagnostics:
             ]:
                 has_named = bool(node_names & aliases)
                 has_bsdf  = _bsdf_socket_has_image(bsdf_socket)
+                has_fo4   = (not has_named and not has_bsdf
+                             and _fo4_group_socket_image(slot_name) is not None)
                 if has_named:
                     results.append(CheckResult(OK, "MATERIAL", f"'{mat.name}': '{slot_name}' texture node present"))
                 elif has_bsdf:
                     results.append(CheckResult(OK, "MATERIAL",
                         f"'{mat.name}': '{slot_name}' texture connected to Principled BSDF (PyNifly format — OK)"))
+                elif has_fo4:
+                    results.append(CheckResult(OK, "MATERIAL",
+                        f"'{mat.name}': '{slot_name}' texture connected to the FO4 shader (PyNifly import — OK)"))
                 else:
                     results.append(CheckResult(severity, "MATERIAL",
                         f"'{mat.name}': '{slot_name}' texture not connected – will be missing in exported NIF"))
@@ -772,6 +814,8 @@ class SceneDiagnostics:
                         if sock and sock.links and sock.links[0].from_node.type == 'TEX_IMAGE':
                             diffuse_node = sock.links[0].from_node
                             break
+            if diffuse_node is None:
+                diffuse_node = _fo4_group_socket_image("Diffuse")   # PyNifly FO4 shader (2026-12-16)
             if diffuse_node is not None:
                 if diffuse_node.image:
                     results.append(CheckResult(OK, "MATERIAL", f"'{mat.name}': Diffuse texture image loaded"))

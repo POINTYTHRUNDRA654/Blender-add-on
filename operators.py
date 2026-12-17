@@ -17324,7 +17324,9 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
         # Diagnostics: run → auto-fix → re-run (once, scene-wide)
         # ------------------------------------------------------------------
         if fo4_scene_diagnostics:
-            report = fo4_scene_diagnostics.SceneDiagnostics.run_full_check(context.scene)
+            # 2026-12-16: only the object(s) this wind prep worked on (was the whole scene: other plants were
+            # auto-fixed/renamed and their issues listed here)
+            report = fo4_scene_diagnostics.SceneDiagnostics.run_full_check(context.scene, objects=objects)
             fo4_scene_diagnostics.store_report(report)
 
             fix_count, _fix_msgs = fo4_scene_diagnostics.SceneDiagnostics.auto_fix(
@@ -17333,7 +17335,7 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
             if fix_count:
                 all_applied.append(f"Auto-fixed {fix_count} diagnostic issue(s)")
 
-            report2 = fo4_scene_diagnostics.SceneDiagnostics.run_full_check(context.scene)
+            report2 = fo4_scene_diagnostics.SceneDiagnostics.run_full_check(context.scene, objects=objects)
             fo4_scene_diagnostics.store_report(report2)
 
             s = report2.get("summary", {})

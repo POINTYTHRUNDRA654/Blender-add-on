@@ -29,7 +29,7 @@ CATEGORY = "Fallout 4"
 
 # (stage idname, label, bl_order, closed, main buttons [(operator idname, text, icon)], hint)
 STAGES = [
-    ("FO4_PT_stage_1_get_mesh", "1. Get a Mesh (Import / Generate)", 1, True,
+    ("FO4_PT_stage_1_get_mesh", "1. Get a Mesh (Import / Generate)", 1, False,   # open: first step (Billy 12-16 could not find Import)
      [("fo4.import_fo4_asset_file", "Import Mesh / NIF / Texture", 'IMPORT'),
       ("fo4.batch_import_nifs", "Batch Import NIFs...", 'DOCUMENTS'),
       ("fo4.generate_mesh_from_image_ai", "Generate 3D Mesh (AI / Image)", 'MESH_ICOSPHERE'),

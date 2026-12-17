@@ -536,6 +536,69 @@ def _bake_maps(context, donor, target, materials, material_indices, repair, scra
         scene.render.engine = old_engine
 
 
+def _uv_tiles(mesh):
+    """True when the active UV map goes outside 0-1: a tiling texture (2026-12-16)."""
+    layer = mesh.uv_layers.active
+    if layer is None or not mesh.loops:
+        return False
+    uv = np.empty(len(mesh.loops) * 2, dtype=np.float32)
+    layer.data.foreach_get("uv", uv)
+    return bool(np.isfinite(uv).all() and (uv.min() < -0.001 or uv.max() > 1.001))
+
+
+def _uv_fold(mesh):
+    """Share of UV area wound the 'wrong' way (folds), valid for any UV range (tiling too)."""
+    layer = mesh.uv_layers.active
+    if layer is None:
+        return 0.0
+    uv = _uv_triangles(mesh, layer)
+    a, b, c = uv.transpose(1, 0, 2)
+    signed = _cross(b - a, c - a)
+    pos, neg = signed[signed > 0].sum(), -signed[signed < 0].sum()
+    return float(min(pos, neg) / max(pos + neg, 1e-12))
+
+
+def _decimate_tiled(context, obj, source, original, selected, **options):
+    """New case (Claude 2026-12-16, Billy: a reduced GS spore pod came out blurry and washed out).
+    The original UVs TILE (outside 0-1). The bake path below treated that as 'damaged UVs', unwrapped the whole mesh
+    into one 0-1 square and re-baked: a texture meant to repeat ~10x was stretched once over the mesh (HWGlowingSea03:72:
+    UVs 0.67..2.98 x -2.05..1.99 -> 0..1 x 0..0.72). A tiling texture needs no re-bake: decimate a copy of the original,
+    keep its tiling UVs (decimation interpolates them) and its own textures."""
+    start = time.perf_counter()
+    base = _triangles(original.data)
+    target = None
+    try:
+        target = _mesh_copy(original, context.scene.collection, obj.name + "__DecimateWork")
+        _select(context, target)
+        ok, message, stats = AdvancedMeshHelpers.smart_decimate(target, **options)
+        if not ok or not target.data.polygons:
+            return False, message if not ok else "Decimation removed every face", {}
+        after = _triangles(target.data)
+        fold_before, fold_after = _uv_fold(original.data), _uv_fold(target.data)
+        if source is None:
+            source = _snapshot(context, obj)
+        materials = list(target.data.materials)
+        obj.data = target.data
+        for slot, material in zip(obj.material_slots, materials):
+            if slot.link == 'OBJECT':
+                slot.material = material
+        obj[SOURCE] = source.name
+        obj[_SOURCE_OBJECT] = source
+        stats['texture_bake'] = False
+        stats['uv'] = 'tiling kept'
+        msg = (f"Decimated {base:,} → {after:,} tris; tiling UVs and the original textures kept "
+               f"(a tiling texture needs no re-bake) in {time.perf_counter() - start:.1f} s")
+        if fold_after > fold_before + 0.02:
+            msg += (f". Note: UV folds went from {fold_before:.1%} to {fold_after:.1%} of the area - "
+                    "check the texture where the mesh was reduced most")
+        print(f"[FO4 Decimate] UVs tiling kept; fold {fold_before:.3f} -> {fold_after:.3f}", flush=True)
+        return True, msg, stats
+    finally:
+        if target:
+            _remove_copy(target)          # obj now owns the mesh data, so only the work object goes
+        _select(context, obj, *(other for other in selected if other != obj))
+
+
 def decimate(context, obj, **options):
     """Use the original decimator on a staged mesh and commit only on success."""
     if obj.type != 'MESH' or obj.mode != 'OBJECT' or not obj.data.polygons:
@@ -553,6 +616,9 @@ def decimate(context, obj, **options):
         return False, "Keep Texture needs loaded, single-tile images", {}
     if source and not any(_image_nodes(slot.material) for slot in source.material_slots):
         return False, "Decimate source textures are missing. Use Forget Decimate Source to start fresh.", {}
+
+    if _uv_tiles(original.data):   # 2026-12-16 new case: tiling UVs keep their textures, no unwrap/re-bake
+        return _decimate_tiled(context, obj, source, original, list(context.selected_objects), **options)
 
     start = time.perf_counter()
     selected = list(context.selected_objects)

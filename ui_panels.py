@@ -877,7 +877,7 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         # Tools merge 2026-12-14: "Convert to Fallout 4 (Full Pipeline)" has one home: 1. Get a Mesh > Game Assets & Library.
         _pn = pipe_box.column(align=True)
         _pn.scale_y = 0.78
-        _pn.label(text="Convert to Fallout 4: use 1. Get a Mesh > Game Assets & Library.", icon='INFO')
+        _pn.label(text="Convert: see 1. Get a Mesh (top)", icon='INFO')
         row = pipe_box.row()
         row.enabled = bool(has_mesh)
         row.operator(
@@ -911,10 +911,10 @@ class FO4_PT_MeshPanel(_FO4SubPanel):
         action_box = layout.box()
         imp_note = action_box.column(align=True)
         imp_note.scale_y = 0.78
-        imp_note.label(text="Import & Asset Library: use 1. Get a Mesh above.", icon='INFO')
+        imp_note.label(text="Import NIF: see 1. Get a Mesh (top)", icon='INFO')
 
         # ── Third-party mesh conversion: one home in 1. Get a Mesh (Tools merge 2026-12-14) ──
-        imp_note.label(text="Prepare External Mesh for FO4: also in 1. Get a Mesh.", icon='INFO')
+        imp_note.label(text="Prepare External: 1. Get a Mesh", icon='INFO')
 
     def draw(self, context):
         layout = self.layout
@@ -1378,7 +1378,7 @@ class FO4_PT_ImageToMeshPanel(_FO4SubPanel):
         hun_box.label(text="Hunyuan3D-2  —  Image to 3D (AI)", icon='MESH_ICOSPHERE')
         hun_col = hun_box.column(align=True)
         hun_col.scale_y = 0.78
-        hun_col.label(text="Use 1. Get a Mesh → Generate 3D Mesh (AI / Image) above.", icon='INFO')
+        hun_col.label(text="AI 3D Mesh: see 1. Get a Mesh (top)", icon='INFO')
 
         layout.separator()
         box = layout.box()
@@ -2800,7 +2800,7 @@ class FO4_PT_ExportPanel(_FO4SubPanel):
         imp_box = layout.box()
         imp_col = imp_box.column(align=True)
         imp_col.scale_y = 0.78
-        imp_col.label(text="Import NIF / FBX / OBJ / GLB: use 1. Get a Mesh above.", icon='INFO')
+        imp_col.label(text="Import NIF: see 1. Get a Mesh (top)", icon='INFO')
 
         # ── Fallout 4 game version ────────────────────────────────────────────
         ver_box = layout.box()

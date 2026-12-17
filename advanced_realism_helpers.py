@@ -824,9 +824,16 @@ class FO4_OT_ApplySurfaceBreakup(Operator):
                 )
                 touched += 1
 
+        if not touched:  # 2026-12-16 new case: FO4/PyNifly materials -> bake the effect into a copy of the diffuse
+            from . import realism_fo4_bake as _rfb
+            _n, _files, _msg = _rfb.bake_effect(context, objs, "breakup", _rfb.build_breakup(self.hue_variation, 0.5 * self.normal_variation))
+            if _n:
+                context.scene.fo4_surface_breakup_status = "Surface breakup" + " - " + _msg
+                self.report({"INFO"}, context.scene.fo4_surface_breakup_status)
+                return {"FINISHED"}
         context.scene.fo4_surface_breakup_status = f"Surface breakup applied to {touched} material(s)"
         if not touched:  # 2026-12-14: 0 materials is not a success (NIF-imported materials use the FO4 MTS group, no Principled BSDF)
-            context.scene.fo4_surface_breakup_status += " - nothing changed: no Principled BSDF material found (PyNifly/FO4 materials are not supported by this tool yet)"
+            context.scene.fo4_surface_breakup_status += " - nothing changed: no Principled BSDF and no FO4 (PyNifly) diffuse texture on the selection"
             self.report({"WARNING"}, context.scene.fo4_surface_breakup_status)
             return {"CANCELLED"}
         self.report({"INFO"}, context.scene.fo4_surface_breakup_status)
@@ -898,9 +905,16 @@ class FO4_OT_ApplyContactRealism(Operator):
                 _mark_material_processed(mat, "contact_realism", strength=float(self.strength))
                 modified += 1
 
+        if not modified:  # 2026-12-16 new case: FO4/PyNifly materials -> bake the effect into a copy of the diffuse
+            from . import realism_fo4_bake as _rfb
+            _n, _files, _msg = _rfb.bake_effect(context, objs, "contact", _rfb.build_contact(self.strength, 0.05 * _rfb.object_size(objs)))
+            if _n:
+                context.scene.fo4_contact_realism_status = "Contact realism" + " - " + _msg
+                self.report({"INFO"}, context.scene.fo4_contact_realism_status)
+                return {"FINISHED"}
         context.scene.fo4_contact_realism_status = f"Contact realism pass updated {modified} material(s)"
         if not modified:  # 2026-12-14: 0 materials is not a success (NIF-imported materials use the FO4 MTS group, no Principled BSDF)
-            context.scene.fo4_contact_realism_status += " - nothing changed: no Principled BSDF material found (PyNifly/FO4 materials are not supported by this tool yet)"
+            context.scene.fo4_contact_realism_status += " - nothing changed: no Principled BSDF and no FO4 (PyNifly) diffuse texture on the selection"
             self.report({"WARNING"}, context.scene.fo4_contact_realism_status)
             return {"CANCELLED"}
         self.report({"INFO"}, context.scene.fo4_contact_realism_status)
@@ -1015,9 +1029,16 @@ class FO4_OT_ApplyEdgeRealismToolkit(Operator):
                 )
                 modified += 1
 
+        if not modified:  # 2026-12-16 new case: FO4/PyNifly materials -> bake the effect into a copy of the diffuse
+            from . import realism_fo4_bake as _rfb
+            _n, _files, _msg = _rfb.bake_effect(context, objs, "edge_" + self.preset.lower(), _rfb.build_edge(self.intensity, preset_colors[self.preset]))
+            if _n:
+                context.scene.fo4_edge_realism_status = f"Edge realism ({self.preset})" + " - " + _msg
+                self.report({"INFO"}, context.scene.fo4_edge_realism_status)
+                return {"FINISHED"}
         context.scene.fo4_edge_realism_status = f"Edge realism ({self.preset}) applied to {modified} material(s)"
         if not modified:  # 2026-12-14: 0 materials is not a success (NIF-imported materials use the FO4 MTS group, no Principled BSDF)
-            context.scene.fo4_edge_realism_status += " - nothing changed: no Principled BSDF material found (PyNifly/FO4 materials are not supported by this tool yet)"
+            context.scene.fo4_edge_realism_status += " - nothing changed: no Principled BSDF and no FO4 (PyNifly) diffuse texture on the selection"
             self.report({"WARNING"}, context.scene.fo4_edge_realism_status)
             return {"CANCELLED"}
         self.report({"INFO"}, context.scene.fo4_edge_realism_status)
@@ -1141,9 +1162,16 @@ class FO4_OT_ApplyDecalLayering(Operator):
                 )
                 modified += 1
 
+        if not modified:  # 2026-12-16 new case: FO4/PyNifly materials -> bake the effect into a copy of the diffuse
+            from . import realism_fo4_bake as _rfb
+            _n, _files, _msg = _rfb.bake_effect(context, objs, "decal_" + self.blend_preset.lower(), _rfb.build_decal(decal_image, tint_map[self.blend_preset], self.density))
+            if _n:
+                scene.fo4_decal_status = f"Decal layering ({self.blend_preset})" + " - " + _msg
+                self.report({"INFO"}, scene.fo4_decal_status)
+                return {"FINISHED"}
         scene.fo4_decal_status = f"Decal layering ({self.blend_preset}) applied to {modified} material(s)"
         if not modified:  # 2026-12-14: 0 materials is not a success (NIF-imported materials use the FO4 MTS group, no Principled BSDF)
-            scene.fo4_decal_status += " - nothing changed: no Principled BSDF material found (PyNifly/FO4 materials are not supported by this tool yet)"
+            scene.fo4_decal_status += " - nothing changed: no Principled BSDF and no FO4 (PyNifly) diffuse texture on the selection"
             self.report({"WARNING"}, scene.fo4_decal_status)
             return {"CANCELLED"}
         self.report({"INFO"}, scene.fo4_decal_status)

@@ -74,7 +74,7 @@ class FO4_PT_VegetationPanel(_FO4SubPanel):
         box.label(text="Create From Reference Image", icon='IMAGE_DATA')
         sub = box.column(align=True)
         sub.scale_y = 0.75
-        sub.label(text="Use 1. Get a Mesh above for Image → Plane / 3D Mesh (AI).", icon='INFO')
+        sub.label(text="Image → Mesh: see 1. Get a Mesh (top)", icon='INFO')
 
         # Import & Retopologize (AI-generated meshes: Meshy, etc.)
         box = layout.box()
