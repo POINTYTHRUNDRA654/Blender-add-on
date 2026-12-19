@@ -8,6 +8,42 @@ import math
 from mathutils import Vector
 from . import preferences
 
+
+def recalc_normals_closed_parts(bm):
+    """Recalculate outside normals only on CLOSED connected parts of a bmesh.
+
+    Added 2026-12-17 (Billy, GS fungus tree went see-through after Auto-Fix):
+    'Recalculate Outside' only works on closed solids. On plants (open bark
+    shells, leaf/fungus cards, one-sided flaps) it guessed wrong and turned
+    944 of 11,745 faces of GSFungusTree02 inside out. A part whose every edge
+    joins exactly two faces is closed and is recalculated as before; open
+    parts keep the normals the artist made. On a fully closed mesh the result
+    is the same as recalculating everything. Returns (closed, open) counts."""
+    bm.faces.ensure_lookup_table()
+    seen = set()
+    closed = open_ = 0
+    for f0 in bm.faces:
+        if f0.index in seen:
+            continue
+        island = []
+        stack = [f0]
+        seen.add(f0.index)
+        while stack:
+            f = stack.pop()
+            island.append(f)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g.index not in seen:
+                        seen.add(g.index)
+                        stack.append(g)
+        if all(len(e.link_faces) == 2 for f in island for e in f.edges):
+            bmesh.ops.recalc_face_normals(bm, faces=island)
+            closed += 1
+        else:
+            open_ += 1
+    return closed, open_
+
+
 class MeshHelpers:
     """Helper functions for mesh creation and optimization"""
 
@@ -1351,26 +1387,37 @@ class MeshHelpers:
             )
         elif MeshHelpers._looks_like_vegetation(obj) and obj.vertex_groups.get("Wind") is not None \
                 and not obj.get("fo4_no_wind"):
-            # Only re-grade a Wind group that already exists (wind was applied
-            # and some vertices lost their weight). Creating one here for any
-            # plant used to turn every exported plant into a wind mesh.
-            # No armature, and this object is actually vegetation/foliage --
-            # FO4 wind animation is driven by a single per-vertex weight channel:
-            #   0.0 (blue)  = base / roots – no movement
-            #   1.0 (red)   = tips / top   – full wind movement
-            # Regenerate the full gradient so every vertex gets a correct weight
-            # rather than a flat 1.0 that would make the whole plant thrash.
-            from . import animation_helpers as _ah
-            success, wind_msg = _ah.AnimationHelpers.generate_wind_weights(
-                obj, group_name="Wind", axis='Z', invert=False
-            )
-            if success:
+            # Geometry-classified wind (SOLID_3D / SOLID_WITH_CARDS, see
+            # plant_wind.py) intentionally anchors the base/body at weight 0.0.
+            # Do not treat those anchored vertices as "unweighted" and clobber
+            # the 0.08 3D sway with a legacy full-strength gradient on export.
+            if obj.get("fo4_wind_geometry_case"):
                 msg = (
-                    f"Fixed {len(unweighted)} unweighted vertex/vertices – "
-                    f"regenerated Wind weight gradient (blue=root, red=tip)"
+                    f"Kept geometry-classified wind weights ({obj.get('fo4_wind_geometry_case')}; "
+                    f"{len(unweighted)} anchored base/body vertex/vertices at 0.0)"
                 )
             else:
-                msg = f"Could not fix unweighted vertices: {wind_msg}"
+                # Only re-grade a Wind group that already exists (wind was applied
+                # and some vertices lost their weight). Creating one here for any
+                # plant used to turn every exported plant into a wind mesh.
+                # No armature, and this object is actually vegetation/foliage --
+                # FO4 wind animation is driven by a single per-vertex weight channel:
+                #   0.0 (blue)  = base / roots – no movement
+                #   1.0 (red)   = tips / top   – full wind movement
+                # Regenerate the full gradient (with the Mesh Inspector enabled so
+                # 3D meshes keep gentle 3D sway instead of leaf-card breathing).
+                from . import animation_helpers as _ah
+                success, wind_msg = _ah.AnimationHelpers.generate_wind_weights(
+                    obj, group_name="Wind", axis='Z', invert=False,
+                    use_mesh_inspector=True,
+                )
+                if success:
+                    msg = (
+                        f"Fixed {len(unweighted)} unweighted vertex/vertices – "
+                        f"regenerated Wind weight gradient (blue=root, red=tip)"
+                    )
+                else:
+                    msg = f"Could not fix unweighted vertices: {wind_msg}"
         else:
             # No armature, and nothing suggests this is vegetation -- a plain
             # unrigged static/weapon/furniture/architecture mesh legitimately

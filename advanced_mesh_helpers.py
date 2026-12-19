@@ -206,9 +206,16 @@ class AdvancedMeshHelpers:
             bpy.ops.mesh.delete(type='VERT')
             repairs['loose_verts_removed'] = num_selected
 
-        # Recalculate normals
+        # Recalculate normals -- closed parts only (2026-12-17). The whole-mesh
+        # 'Recalculate Outside' flipped open plant shells/cards inside out
+        # (GSFungusTree02: 944 faces). See mesh_helpers.recalc_normals_closed_parts.
         bpy.ops.mesh.select_all(action='SELECT')
-        bpy.ops.mesh.normals_make_consistent(inside=False)
+        from . import mesh_helpers as _mh
+        _ebm = _bm.from_edit_mesh(obj.data)
+        _closed, _open = _mh.recalc_normals_closed_parts(_ebm)
+        _bm.update_edit_mesh(obj.data)
+        repairs['normals_recalculated'] = _closed > 0
+        repairs['open_parts_normals_kept'] = _open
 
         # Remove degenerate faces (zero-area / zero-length-edge geometry).
         # This used to call delete_loose() again here, which only removes

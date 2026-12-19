@@ -36,6 +36,8 @@ class MotionGenerationHelpers:
         except ImportError:
             return False, "PyTorch not installed"
         except Exception as e:
+            return False, f"PyTorch failed to load: {e}"
+        except Exception as e:
             return False, f"Error checking HY-Motion: {str(e)}"
 
         try:
@@ -62,6 +64,8 @@ class MotionGenerationHelpers:
             return False, f"PyTorch failed to load: {e}"
         except ImportError:
             return False, "PyTorch not installed"
+        except Exception as e:
+            return False, f"PyTorch failed to load: {e}"
 
         try:
             # Check for both original MotionDiffuse and SMPL-X extension
@@ -117,6 +121,8 @@ class MotionGenerationHelpers:
             return False, f"PyTorch failed to load: {e}"
         except ImportError:
             return False, "PyTorch not installed"
+        except Exception as e:
+            return False, f"PyTorch failed to load: {e}"
 
         try:
             # Check for ComfyUI-MotionDiff repository

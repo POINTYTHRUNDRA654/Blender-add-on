@@ -210,6 +210,8 @@ def _check_zoedepth_availability_uncached():
             return False, f"PyTorch failed to load: {_e}"
         except ImportError as _e:
             return False, f"PyTorch not available: {_e}"
+        except Exception as _e:
+            return False, f"PyTorch failed to load: {_e}"
 
     # Check if ZoeDepth repository is cloned
     zoedepth_path = _resolve_zoedepth_path()

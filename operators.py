@@ -3774,9 +3774,11 @@ def _run_vegetation_wind(context, preset='NONE', amplitude=0.2, period=60.0,
     ok_count = 0
     case_notes = {}
     reports = []
-    _preset_type = {'GRASS': 'GRASS', 'SHRUB': 'SHRUB', 'SHRUB_STORM': 'SHRUB',
-                    'TREE': 'TREE', 'TREE_STORM': 'TREE',
-                    'KELP': 'WATER', 'CORAL_SOFT': 'WATER'}.get(preset, 'AUTO')
+    # Keep wind_type='AUTO' ("Auto (inspect mesh)") when the user only chose an
+    # amplitude/period preset (SHRUB/TREE/GRASS) so the Mesh Inspector still
+    # detects SOLID_3D meshes instead of falling back to full-strength leaf wind.
+    # Underwater presets still select the WATER profile.
+    _preset_type = {'KELP': 'WATER', 'CORAL_SOFT': 'WATER'}.get(preset, 'AUTO')
     _wtype = wind_type if wind_type != 'AUTO' else _preset_type
     for obj in targets:
         alpha_scale = {'KELP': 1.0, 'CORAL_SOFT': 0.7}.get(preset, 1.0)
@@ -11656,7 +11658,19 @@ class FO4_OT_AutoFixCommonIssues(Operator):
             return {'CANCELLED'}
         
         fixes_applied = []
-        
+
+        # 2026-12-17 (Billy, GS fungus tree): with several meshes selected,
+        # transform_apply and the Edit-mode steps below ran on EVERY selected
+        # mesh, not just the active one. Scope the whole fix to the active
+        # object and give the user's selection back afterwards.
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set('EXEC_DEFAULT', mode='OBJECT')
+        _prev_sel = [o for o in context.selected_objects]
+        for o in _prev_sel:
+            o.select_set(False)
+        obj.select_set(True)
+        context.view_layer.objects.active = obj
+
         try:
             # Fix 1: Apply unapplied transformations. Checks rotation too, not
             # just scale -- a mesh with unapplied rotation but scale already
@@ -11675,12 +11689,25 @@ class FO4_OT_AutoFixCommonIssues(Operator):
             bpy.ops.object.mode_set('EXEC_DEFAULT', mode='OBJECT')
             fixes_applied.append("Removed loose geometry")
 
-            # Fix 3: Recalculate normals
-            bpy.ops.object.mode_set('EXEC_DEFAULT', mode='EDIT')
-            bpy.ops.mesh.select_all('EXEC_DEFAULT', action='SELECT')
-            bpy.ops.mesh.normals_make_consistent('EXEC_DEFAULT', inside=False)
-            bpy.ops.object.mode_set('EXEC_DEFAULT', mode='OBJECT')
-            fixes_applied.append("Fixed normals")
+            # Fix 3: Recalculate normals -- CLOSED parts only (2026-12-17).
+            # "Recalculate Outside" only makes sense on a closed solid. On
+            # plants (open bark shells, leaf/fungus cards, one-sided flaps)
+            # it guessed wrong and turned 944 of 11,745 faces of
+            # GSFungusTree02 inside out, which shows as see-through holes.
+            # Each connected part is now checked: a part whose every edge
+            # joins exactly two faces is closed and gets recalculated; open
+            # parts keep the normals the artist made.
+            _closed, _open = self._recalc_closed_parts_only(obj)
+            if _closed and _open:
+                fixes_applied.append(
+                    f"Fixed normals on {_closed} closed part(s); left {_open} open "
+                    f"part(s) (cards/shells) as authored")
+            elif _closed:
+                fixes_applied.append(f"Fixed normals on {_closed} closed part(s)")
+            elif _open:
+                fixes_applied.append(
+                    f"Normals left as authored: all {_open} part(s) are open "
+                    f"(cards/shells), where 'Recalculate Outside' would flip faces")
 
             # Fix 4: Create UV map if missing
             if not obj.data.uv_layers:
@@ -11696,10 +11723,37 @@ class FO4_OT_AutoFixCommonIssues(Operator):
                 f"Auto-fixed {len(fixes_applied)} issues", 'INFO'
             )
             return {'FINISHED'}
-            
+
         except Exception as e:
             self.report({'ERROR'}, f"Auto-fix failed: {str(e)}")
             return {'CANCELLED'}
+        finally:
+            try:
+                if context.mode != 'OBJECT':
+                    bpy.ops.object.mode_set('EXEC_DEFAULT', mode='OBJECT')
+                for o in _prev_sel:
+                    if o.name in context.view_layer.objects:
+                        o.select_set(True)
+                context.view_layer.objects.active = obj
+            except Exception:
+                pass
+
+    @staticmethod
+    def _recalc_closed_parts_only(obj):
+        """Recalculate outside normals only on closed connected parts.
+
+        Returns (closed_parts, open_parts). Shared logic lives in
+        mesh_helpers.recalc_normals_closed_parts (also used by Auto Repair
+        and the Static Mesh pipeline)."""
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        closed, open_ = mesh_helpers.recalc_normals_closed_parts(bm)
+        if closed:
+            bm.to_mesh(obj.data)
+            obj.data.update()
+        bm.free()
+        return closed, open_
 
 
 def _run_convex_collision_single(obj, simplify_ratio=0.25, collision_type='DEFAULT'):
@@ -17097,7 +17151,7 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
             if name in mesh.color_attributes:
                 return mesh.color_attributes[name].name
             return mesh.color_attributes[0].name
-        if mesh.vertex_colors:
+        if getattr(mesh, "vertex_colors", None):
             if name in mesh.vertex_colors:
                 return mesh.vertex_colors[name].name
             return mesh.vertex_colors[0].name
@@ -17172,19 +17226,45 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
                 applied.append("fo4_mesh_type = 'VEGETATION'")
             except Exception:
                 pass
-            mat = self._ensure_veg_material(obj)
-            if mat is not None:
-                applied.append(f"Vegetation material applied: '{mat.name}'")
-            else:
-                blockers.append("Could not create vegetation material")
             if animation_helpers:
-                ok, msg = animation_helpers.AnimationHelpers.generate_wind_weights(obj, use_mesh_inspector=True)
+                # Apply transforms / fix origin and inspect the mesh BEFORE
+                # touching materials — flipping a 3D mesh's material to
+                # Alpha-Clip + Two-Sided first can make the Mesh Inspector
+                # misread it as leaf cards and cause in-game breathing.
+                _ready, _fixes, _rem = animation_helpers.AnimationHelpers.ensure_wind_ready(
+                    obj, auto_fix=True
+                )
+                if _fixes:
+                    applied.append(f"Wind prep: {', '.join(_fixes)}")
+                ok, msg = animation_helpers.AnimationHelpers.generate_wind_weights(
+                    obj, use_mesh_inspector=True
+                )
                 if ok:
                     applied.append(msg)
+                    vc_ok, vc_msg = animation_helpers.AnimationHelpers.apply_wind_vertex_colors(obj)
+                    if vc_ok:
+                        applied.append("Wind weights written to VERTEX_ALPHA")
+                    else:
+                        blockers.append(f"Wind vertex alpha failed: {vc_msg}")
+                    if "fo4_no_wind" in obj:
+                        del obj["fo4_no_wind"]
                 else:
                     blockers.append(f"Wind weights failed: {msg}")
             else:
                 blockers.append("animation_helpers unavailable — wind weights not generated")
+            # Keep an existing material on a detected SOLID_3D plant (don't
+            # force Alpha-Clip onto an opaque 3D mesh); create/set up a
+            # vegetation material when none exists or for cards/mixed foliage.
+            _is_solid_3d = obj.get("fo4_wind_geometry_case") == "SOLID_3D"
+            if not _is_solid_3d or not any(s.material for s in getattr(obj, "material_slots", [])):
+                mat = self._ensure_veg_material(obj)
+                if mat is not None:
+                    applied.append(f"Vegetation material applied: '{mat.name}'")
+                else:
+                    blockers.append("Could not create vegetation material")
+            for _slot in getattr(obj, "material_slots", []):
+                if _slot.material is not None:
+                    _slot.material["fo4_bgsm_tree"] = True
             if self.apply_wind_armature and animation_helpers:
                 preset = profile
                 tuning_key = self.wind_tuning if self.wind_tuning != 'AUTO' else 'BALANCED'

@@ -136,9 +136,22 @@ def _merge_doubles(obj, threshold: float = 0.0001) -> str:
 def _smooth_normals(obj) -> str:
     """Set smooth shading and recalculate normals outward."""
     bpy.ops.object.shade_smooth()
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.normals_make_consistent(inside=False)
-    bpy.ops.object.mode_set(mode='OBJECT')
+    # Closed parts only (2026-12-17): whole-mesh 'Recalculate Outside' flipped
+    # open plant shells/cards inside out (GSFungusTree02: 944 faces).
+    import bmesh
+    from . import mesh_helpers
+    if bpy.context.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    closed, open_ = mesh_helpers.recalc_normals_closed_parts(bm)
+    if closed:
+        bm.to_mesh(obj.data)
+        obj.data.update()
+    bm.free()
+    if open_:
+        return (f"Smooth shading + consistent normals on {closed} closed part(s); "
+                f"{open_} open part(s) (cards/shells) kept as authored")
     return "Smooth shading + consistent normals applied"
 
 
@@ -771,8 +784,8 @@ class FO4_OT_PipelineFlora(Operator):
 
         # Check for vertex color layer (required for flora wind)
         me = obj.data
-        has_vcol = bool(me.vertex_colors) or bool(
-            getattr(me, 'color_attributes', None)
+        has_vcol = bool(getattr(me, 'color_attributes', None)) or bool(
+            getattr(me, 'vertex_colors', None)
         )
         if has_vcol:
             steps.append("Vertex color layer for wind present ✓")

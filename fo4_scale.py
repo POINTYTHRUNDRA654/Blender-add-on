@@ -87,11 +87,24 @@ def _set_push_group(mod, group):
     radius = group.interface.items_tree.get("Radius")
     if radius is not None:
         try:
-            # Blender 5.1 keeps a per-modifier input value that overrides the
-            # group default; 5.2 dropped those, so this may not exist.
+            # Blender 5.1 keeps a per-modifier input value as an IDProperty
+            # that overrides the group default; 5.2+ dropped IDProperties on
+            # NODES modifiers.
             mod[radius.identifier] = radius.default_value
         except Exception:
             pass
+        # Blender 5.2/5.3 moved per-modifier Geometry Nodes inputs to
+        # mod.properties.inputs.<identifier>.value. Without updating this,
+        # swapping mod.node_group leaves the old pre-shrink game-unit radius
+        # (e.g. 0.70 m) active on the modifier, bloating the collision wireframe.
+        props = getattr(mod, "properties", None)
+        inputs = getattr(props, "inputs", None) if props is not None else None
+        sock = getattr(inputs, radius.identifier, None) if inputs is not None else None
+        if sock is not None and hasattr(sock, "value"):
+            try:
+                sock.value = radius.default_value
+            except Exception:
+                pass
 
 
 def _scale_collision_radius(o, f):

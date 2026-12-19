@@ -76,19 +76,31 @@ def _set_enum_if_possible(owner, key: str, value: str) -> None:
     if prop is None or not hasattr(owner, key):
         return
     if prop.type == 'ENUM':
-        items = prop.enum_items
-        if value in items:
+        # Dynamic enums (e.g. ColorManagedViewSettings.look in Blender 5.x)
+        # expose static fallback identifiers like "NONE" in bl_rna.enum_items
+        # while the live property accepts "None". Try the literal value first,
+        # then fall back through matching identifiers safely.
+        try:
             setattr(owner, key, value)
             return
-        match = next(
-            (it.identifier for it in items
-             if it.identifier.lower() == value.lower()
-             or it.name.lower() == value.lower()
-             or it.identifier.endswith(f" - {value}")),
-            None,
-        )
-        if match is not None:
-            setattr(owner, key, match)
+        except (TypeError, ValueError):
+            pass
+        items = prop.enum_items
+        if value in items:
+            try:
+                setattr(owner, key, value)
+                return
+            except (TypeError, ValueError):
+                pass
+        for it in items:
+            if (it.identifier.lower() == value.lower()
+                    or it.name.lower() == value.lower()
+                    or it.identifier.endswith(f" - {value}")):
+                try:
+                    setattr(owner, key, it.identifier)
+                    return
+                except (TypeError, ValueError):
+                    continue
         return
     setattr(owner, key, value)
 
@@ -935,6 +947,16 @@ class FO4_OT_ApplyEdgeRealismToolkit(Operator):
             ("PAINTED_METAL", "Painted Metal", "Paint chip style edge wear"),
             ("CONCRETE", "Concrete", "Dust/chalk edge lift"),
             ("WOOD", "Wood", "Dry/faded edge highlights"),
+            ("ORGANIC", "Organic (vegetation)", "Living plants: patchy dry, yellow-brown rims and tips; on cut-out leaf cards also the leaf margins (2026-12-17)"),
+            ("FUNGUS", "Fungus / Mushroom", "Bruised, moist purple-brown rims on caps and gills"),
+            ("FLESH", "Flesh / Ghoul Skin", "Raw, reddened edges on skin and creature flesh"),
+            ("BARK", "Bark (weathered)", "Sun-bleached grey ridges on bark"),
+            ("ROCK", "Rock / Stone", "Weathered, lighter rock edges"),
+            ("BONE", "Bone / Horn", "Worn, yellowed bone and horn edges"),
+            ("LEATHER", "Leather", "Scuffed, lighter dry leather edges"),
+            ("FABRIC", "Fabric / Cloth", "Faded, worn cloth edges and seams"),
+            ("PLASTIC", "Plastic (sun-bleached)", "Bleached, chalky plastic edges"),
+            ("RUBBER", "Rubber", "Dusty grey rubber edges"),
         ],
         default="METAL",
     )
@@ -952,7 +974,22 @@ class FO4_OT_ApplyEdgeRealismToolkit(Operator):
             "PAINTED_METAL": (0.62, 0.60, 0.58, 1.0),
             "CONCRETE": (0.72, 0.71, 0.67, 1.0),
             "WOOD": (0.58, 0.47, 0.34, 1.0),
+            "ORGANIC": (0.93, 0.68, 0.36, 1.0),   # multiply tint: green -> olive/yellow-brown, detail kept
+            "FUNGUS": (0.72, 0.55, 0.64, 1.0),
+            "FLESH": (1.00, 0.62, 0.56, 1.0),
+            "BARK": (0.30, 0.29, 0.27, 1.0),
+            "ROCK": (0.30, 0.29, 0.26, 1.0),
+            "BONE": (0.34, 0.29, 0.17, 1.0),
+            "LEATHER": (0.30, 0.22, 0.14, 1.0),
+            "FABRIC": (0.24, 0.24, 0.23, 1.0),
+            "PLASTIC": (0.32, 0.32, 0.31, 1.0),
+            "RUBBER": (0.20, 0.20, 0.19, 1.0),
         }
+        # 2026-12-17 new presets: patchy edges, the tint MULTIPLIES (drying, bruising) or SCREENS (bleaching, scuffs);
+        # METAL / PAINTED_METAL / CONCRETE / WOOD keep their original MIX paint exactly as before
+        patchy_blend = {"ORGANIC": 'MULTIPLY', "FUNGUS": 'MULTIPLY', "FLESH": 'MULTIPLY', "BARK": 'SCREEN',
+                        "ROCK": 'SCREEN', "BONE": 'SCREEN', "LEATHER": 'SCREEN', "FABRIC": 'SCREEN',
+                        "PLASTIC": 'SCREEN', "RUBBER": 'SCREEN'}
 
         mats_seen = set()
         modified = 0
@@ -997,6 +1034,12 @@ class FO4_OT_ApplyEdgeRealismToolkit(Operator):
                 # (a previous one was dead code: immediately overwritten by
                 # the link on the next line, never taking effect).
                 mix.inputs[2].default_value = preset_colors[self.preset]
+                if self.preset in patchy_blend:   # 2026-12-17 new case: tint multiplies/screens (keeps detail), rims only
+                    mix.blend_type = patchy_blend[self.preset]; mix["fo4_patchy"] = True
+                    ramp.color_ramp.elements[0].position = 0.52 + 0.08 * (1.0 - self.intensity)
+                    ramp.color_ramp.elements[1].position = min(0.95, ramp.color_ramp.elements[0].position + 0.16)
+                elif mix.get("fo4_patchy"):   # switching back to an earlier preset: its original MIX blend
+                    mix.blend_type = 'MIX'; del mix["fo4_patchy"]
 
                 _ensure_mix_base_input(nt, principled, mix, (0.7, 0.7, 0.7, 1.0))
                 _replace_input_link(nt, ramp.inputs[0], geom.outputs["Pointiness"])
@@ -1031,7 +1074,13 @@ class FO4_OT_ApplyEdgeRealismToolkit(Operator):
 
         if not modified:  # 2026-12-16 new case: FO4/PyNifly materials -> bake the effect into a copy of the diffuse
             from . import realism_fo4_bake as _rfb
-            _n, _files, _msg = _rfb.bake_effect(context, objs, "edge_" + self.preset.lower(), _rfb.build_edge(self.intensity, preset_colors[self.preset]))
+            if self.preset in patchy_blend:   # 2026-12-17 new case: patchy rims; ORGANIC also dries cut-out leaf margins
+                _n, _files, _msg = _rfb.bake_effect(context, objs, "edge_" + self.preset.lower(),
+                                                    _rfb.build_edge_patchy(self.intensity, preset_colors[self.preset], patchy_blend[self.preset]),
+                                                    post=(_rfb.organic_margin_post(self.intensity, preset_colors["ORGANIC"])
+                                                          if self.preset == "ORGANIC" else None))
+            else:
+                _n, _files, _msg = _rfb.bake_effect(context, objs, "edge_" + self.preset.lower(), _rfb.build_edge(self.intensity, preset_colors[self.preset]))
             if _n:
                 context.scene.fo4_edge_realism_status = f"Edge realism ({self.preset})" + " - " + _msg
                 self.report({"INFO"}, context.scene.fo4_edge_realism_status)
@@ -1436,6 +1485,14 @@ class FO4_PT_AdvancedRealismPanel(Panel):
             for line in scene.fo4_performance_estimate.split(" | "):
                 perf_box.label(text=line, icon="DOT")
 
+        overlay_box = layout.box()   # 2026-12-17
+        overlay_box.label(text="8) Surface Overlay (adds a layer on top)", icon="MOD_SOLIDIFY")
+        overlay_box.label(text="Moss, wet, rust or chipped paint where it forms in nature; mesh untouched")
+        row = overlay_box.row(); row.enabled = bool(has_mesh)
+        row.operator("fo4.add_surface_overlay", text="Add Surface Overlay...", icon="ADD")
+        if getattr(scene, "fo4_surface_overlay_status", ""):
+            overlay_box.label(text=scene.fo4_surface_overlay_status[:160], icon="INFO")
+
 
 classes = (
     FO4_OT_ApplyGameLookPreview,
@@ -1450,8 +1507,13 @@ classes = (
     FO4_OT_ApplyDecalLayering,
     FO4_OT_RunRealismQAScorecard,
     FO4_OT_EstimateScenePerformance,
-    FO4_PT_AdvancedRealismPanel,
 )
+try:   # 2026-12-17: Surface Overlay (moss / wet / rust / chipped paint layer on top of a mesh)
+    from .surface_overlay import classes as _overlay_classes
+except Exception as _e:   # never let it take the Realism panel down
+    print(f"\u26a0 Surface Overlay not loaded: {_e}")
+    _overlay_classes = ()
+classes = classes + tuple(_overlay_classes) + (FO4_PT_AdvancedRealismPanel,)
 
 
 
@@ -1524,6 +1586,10 @@ def register():
         name="FO4 Performance Estimate",
         default="",
     )
+    bpy.types.Scene.fo4_surface_overlay_status = StringProperty(
+        name="FO4 Surface Overlay Status",
+        default="",
+    )
 
     for cls in classes:
         try:
@@ -1574,6 +1640,7 @@ def unregister():
         "fo4_surface_breakup_status",
         "fo4_contact_realism_status",
         "fo4_edge_realism_status",
+        "fo4_surface_overlay_status",
         "fo4_decal_image",
         "fo4_decal_status",
         "fo4_realism_qa_status",

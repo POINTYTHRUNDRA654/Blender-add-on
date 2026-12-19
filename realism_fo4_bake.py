@@ -73,9 +73,10 @@ def _out_dir(image):
     return out
 
 
-def bake_effect(context, objs, tag, build):
+def bake_effect(context, objs, tag, build, post=None):
     """Bake `build(nt, color_socket, x, y) -> color_socket` into a copy of each FO4 diffuse.
-    Returns (number of materials baked, list of output files, message)."""
+    `post(src_px, out_px, w, h) -> out_px` (optional, 2026-12-17 organic edge): a pixel pass after the bake, before the
+    source alpha is put back. Returns (number of materials baked, list of output files, message)."""
     jobs = {}   # material -> objects using it
     for obj in objs:
         if not obj.data.uv_layers:
@@ -151,6 +152,8 @@ def bake_effect(context, objs, tag, build):
                 import numpy as np
                 a = np.empty(w * h * 4, np.float32); src.pixels.foreach_get(a)
                 b = np.empty(w * h * 4, np.float32); target.pixels.foreach_get(b)
+                if post is not None:
+                    b = post(a, b, w, h)
                 b[3::4] = a[3::4]; target.pixels.foreach_set(b); target.update()
             folder = _out_dir(src)
             png = folder / f"{stem}_{tag}.png"
@@ -238,6 +241,93 @@ def build_edge(intensity, edge_color):
         return _ramp_mix(nt, color, geo.outputs["Pointiness"], lo, min(0.95, lo + 0.18),
                          x, y, blend='MIX', other=edge_color)
     return build
+
+
+def build_edge_organic(intensity, tint):
+    return build_edge_patchy(intensity, tint, 'MULTIPLY')
+
+
+def build_edge_patchy(intensity, tint, blend='MULTIPLY'):
+    """Patchy edge presets (2026-12-17: ORGANIC for vegetation, then fungus, flesh, bark, rock, bone, leather,
+    fabric, plastic, rubber). Real wear and drying come in patches along rims and tips, not as a painted outline:
+    convex edges (pointiness, as METAL) times an object-space noise patch mask. The colour is MULTIPLIED by a tint
+    (darker/warmer: drying, bruising) or SCREENED with one (lighter: bleaching, scuffs, dust), so the texture's own
+    detail stays (alive, not a flat wash)."""
+    def build(nt, color, x, y):
+        geo = nt.nodes.new("ShaderNodeNewGeometry"); geo.location = (x - 200, y - 250)
+        lo = 0.52 + 0.08 * (1.0 - intensity)
+        edge = nt.nodes.new("ShaderNodeMapRange"); edge.location = (x, y - 250)
+        edge.inputs["From Min"].default_value = lo; edge.inputs["From Max"].default_value = min(0.95, lo + 0.16)
+        nt.links.new(geo.outputs["Pointiness"], edge.inputs["Value"])
+        tc = nt.nodes.new("ShaderNodeTexCoord"); tc.location = (x - 400, y - 450)
+        nz = nt.nodes.new("ShaderNodeTexNoise"); nz.location = (x - 200, y - 450)
+        nz.inputs["Scale"].default_value = 6.0; nz.inputs["Detail"].default_value = 4.0
+        nt.links.new(tc.outputs["Generated"], nz.inputs["Vector"])
+        patch = nt.nodes.new("ShaderNodeMapRange"); patch.location = (x, y - 450)
+        patch.inputs["From Min"].default_value = 0.38; patch.inputs["From Max"].default_value = 0.62
+        nt.links.new(nz.outputs["Fac"], patch.inputs["Value"])
+        mul = nt.nodes.new("ShaderNodeMath"); mul.operation = 'MULTIPLY'; mul.location = (x + 200, y - 300)
+        nt.links.new(edge.outputs[0], mul.inputs[0]); nt.links.new(patch.outputs[0], mul.inputs[1])
+        fac = nt.nodes.new("ShaderNodeMath"); fac.operation = 'MULTIPLY'; fac.location = (x + 350, y - 300)
+        nt.links.new(mul.outputs[0], fac.inputs[0]); fac.inputs[1].default_value = 0.35 + 0.65 * intensity
+        mix = nt.nodes.new("ShaderNodeMixRGB"); mix.blend_type = blend; mix.location = (x + 500, y)
+        nt.links.new(color, mix.inputs[1]); mix.inputs[2].default_value = tint
+        nt.links.new(fac.outputs[0], mix.inputs[0])
+        return mix.outputs[0]
+    return build
+
+
+def _bilinear(coarse, h, w):
+    import numpy as np
+    gh, gw = coarse.shape
+    ys = np.linspace(0, gh - 1.001, h); xs = np.linspace(0, gw - 1.001, w)
+    y0 = ys.astype(int); x0 = xs.astype(int); fy = (ys - y0)[:, None]; fx = (xs - x0)[None, :]
+    fy = fy * fy * (3 - 2 * fy); fx = fx * fx * (3 - 2 * fx)   # smooth (no grid creases)
+    a = coarse[y0][:, x0]; b = coarse[y0][:, x0 + 1]; c = coarse[y0 + 1][:, x0]; d = coarse[y0 + 1][:, x0 + 1]
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+
+
+def organic_margin_post(intensity, tint, seed=7):
+    """Leaf-card margins (ORGANIC preset): on a cut-out leaf texture the leaf edge is the ALPHA edge, which geometry
+    cannot see. Dry the visible pixels within ~0.8 % of the texture width of the cut-out edge, strongest at the
+    edge (yellowing band, brown rim), in irregular patches. Only for real cut-outs (alpha mostly 0/1, 5-95 % transparent); any other texture
+    (opaque, glow mask in alpha) is returned unchanged."""
+    import numpy as np
+
+    def post(src, out, w, h):
+        a = src[3::4].reshape(h, w)
+        vis = a >= 0.5
+        clear = 1.0 - float(vis.mean())
+        binary = float(((a < 0.1) | (a > 0.9)).mean())
+        if not (0.05 <= clear <= 0.95 and binary >= 0.9):
+            return out
+        R = max(4, int(round(w * 0.014)))
+        dist = np.full((h, w), float(R), np.float32)
+        cur = vis.copy()
+        for k in range(R):   # 4-neighbour erosion: ring k = pixels k steps from the cut-out edge
+            er = cur & np.roll(cur, 1, 0) & np.roll(cur, -1, 0) & np.roll(cur, 1, 1) & np.roll(cur, -1, 1)
+            dist[cur & ~er] = k
+            cur = er
+        margin = np.clip(1.0 - dist / R, 0.0, 1.0)
+        rng = np.random.default_rng(seed)
+        n = 0.6 * _bilinear(rng.random((max(3, h // 96), max(3, w // 96))), h, w) + \
+            0.4 * _bilinear(rng.random((max(3, h // 32), max(3, w // 32))), h, w)
+        patch = np.clip((n - 0.28) / 0.44, 0.0, 1.0)
+        k = min(1.0, intensity * 1.6) * (0.15 + 0.85 * patch) * vis
+        px = out.reshape(h, w, 4)
+        rgb = px[..., :3].copy()
+        # zone 1 (wide band): chlorophyll fades -> green turns yellow-olive, brightness kept
+        yel = rgb.copy()
+        yel[..., 0] = np.maximum(rgb[..., 0], 0.92 * rgb[..., 1])
+        yel[..., 2] = rgb[..., 2] * 0.72
+        f1 = (margin ** 1.2 * k * 0.85)[..., None]
+        rgb = rgb * (1 - f1) + yel * f1
+        # zone 2 (very edge): dead tissue -> warm brown, the texture's detail multiplied through
+        f2 = (margin ** 3.0 * k)[..., None]
+        rgb = rgb * (1 - f2) + rgb * np.asarray(tint[:3], np.float32) * 0.85 * f2
+        px[..., :3] = np.clip(rgb, 0.0, 1.0)
+        return px.reshape(-1)
+    return post
 
 
 def build_decal(image, tint, density):
