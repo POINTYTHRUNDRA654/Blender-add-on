@@ -143,8 +143,10 @@ For game assets, set the Fallout 4 Data path in **1. Get a Mesh > Game Assets & 
   *Use to stay under the 65535 vert limit.*
 - **Smart Decimate / Decimate to FO4 Target** — leave **Keep Texture** on
   to transfer image maps from the original mesh. Each reduction reuses the
-  saved full-detail source. It retains clean UVs and tries angle-based or
-  minimum-stretch unwrap before Smart UV when the layout needs repair. It saves the baked PNGs
+  saved full-detail source. It retains usable UVs, including layouts shared by
+  different material slots, and bakes each material from its own source faces.
+  A layout that needs repair gets a separate **Decimate Bake** UV map. Tiling
+  UVs keep their original images. The tool saves the baked PNGs
   in `decimate_bakes` beside the blend, or in the temporary folder for an
   unsaved blend. Use **F3 → Forget Decimate Source** to start from the current
   mesh on the next reduction. Turn off **Keep Texture** for a geometry-only
@@ -182,19 +184,16 @@ For game assets, set the Fallout 4 Data path in **1. Get a Mesh > Game Assets & 
   seals every concavity shut, so it's wrong for anything with a real
   opening (a cave mouth, a doorway, a tunnel).
 - **Generate Collision > Exact Mesh (Openings / Caves)** — creates a UCX_meshname collision shape
-  that's an exact triangulated copy of the source mesh (no hull; never
-  decimated to *simplify* the shape). Use this instead of **Convex Hull (Auto)** whenever the mesh has an opening that must stay passable
-  — heavier at runtime than a convex hull, so keep the source mesh's poly
-  count reasonable. If the exact copy would exceed FO4's real Havok
-  collision limits — 255 vertices AND 255 triangles, two separate
-  constraints (confirmed via real export crashes) — it's automatically
-  decimated down just enough to fit both, still far better at preserving
-  real openings than falling back to a sealed hull. Doorway/window/cutout
-  boundaries are specifically protected from that decimation pass (a plain
-  ratio-based decimate has no idea a thin frame around an opening matters,
-  and will strip it first) — verified directly on a real cut-doorway mesh:
-  the opening's edge loop survived exactly intact even while the rest of
-  the collision mesh was cut by more than half.
+  that's an exact triangulated copy of the source mesh, exported triangle for
+  triangle as real mesh collision. Openings stay open. Use it instead of
+  **Convex Hull (Auto)** whenever the mesh has an opening that must stay
+  passable. There is no 255 limit: that is the size of one *section*, and a
+  collision holds as many sections as it needs (vanilla goes up to 389).
+  It costs more in game than a hull, so the button warns above 10,000
+  triangles; reduce the UCX_ mesh if you see that. On a plant the leaves are
+  solid too: use **Auto** if only the trunk should be. Needs PyNifly 28.1 or
+  newer; with an older one the shape is reduced or hulled as before, and the
+  button says so. Collision made before this change must be made again.
 - Collision type dropdown: STATIC (immovable), DYNAMIC (can be picked up)
 - All collision objects (both buttons above) render as a see-through
   wireframe overlay in the viewport, never as a solid/textured mesh —
@@ -234,6 +233,17 @@ for cross cards and other ways to thicken flat planes.
 **Required settings:** NVTT or TexConv path must be set in External Tools panel.
 
 ---
+
+- **Open Up Foliage...** (Realism Lab, plants) — turns a solid mat of ivy or
+  bush leaves into bunches you can see through: gaps, vines that run to every
+  leaf, and whole leaves from your own cut-out leaf picture (transparent
+  background, stem at the bottom). Writes new `_open_d/_n/_s.png` files and
+  shows them on a copy of the material; the source files are not changed.
+- **UV reversed from the texture? > Check / Flip UV to Match Texture** (UV &
+  Texture Kit) — tells you when the UV is mirrored or upside down against the
+  painted texture and flips it. Export only warns; it never changes your UV.
+- Big bakes ask Windows for free memory first and stop with a message instead
+  of closing Blender. If you see it, bake at a smaller size or close programs.
 
 ## 5. IMAGE TO MESH
 

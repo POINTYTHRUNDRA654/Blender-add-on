@@ -22,6 +22,7 @@ import bmesh
 import numpy as np
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy.types import Operator
+from .bake_guard import BakeMemoryError, bake as _guarded_bake   # memory check first (2026-12-27)
 
 try:
     from .ui_panels import _FO4SubPanel
@@ -206,9 +207,12 @@ class FO4_OT_ProjectTilingTexture(Operator):
                 obj.data.materials.append(mat)
                 with context.temp_override(active_object=obj, object=obj, selected_objects=[obj],
                                            selected_editable_objects=[obj]):
-                    bpy.ops.object.bake(type='EMIT', margin=24, margin_type='EXTEND', use_clear=True)
+                    _guarded_bake(type='EMIT', margin=24, margin_type='EXTEND', use_clear=True)
                 results[kind] = img
                 bpy.data.materials.remove(mat)
+        except BakeMemoryError as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
         finally:
             sc.render.engine = saved[0]
             obj.data.materials.clear()

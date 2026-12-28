@@ -11,6 +11,7 @@ import os as _os
 import datetime
 from bpy.types import Operator
 from bpy.props import StringProperty, EnumProperty, IntProperty, FloatProperty, BoolProperty, CollectionProperty
+from .bake_guard import bake as _guarded_bake   # memory check first (2026-12-27)
 
 
 def _safe_import(name):
@@ -3819,6 +3820,10 @@ def _run_smart_wind_setup(context):
         return False, [('ERROR', "animation_helpers module failed to load")], None
 
     obj_class = export_helpers.ExportHelpers.detect_fo4_object_class(obj)
+    # new case 2026-12-27: fungus pieces were called STATIC and skipped (GSFungusGroup03)
+    if (obj_class == 'STATIC' and not obj.get("fo4_object_type") and not obj.get("fo4_no_wind")
+            and any(k in obj.name.lower() for k in ("fungus", "mushroom"))):
+        obj_class = 'VEGETATION'
     if obj_class == 'VEGETATION' and _looks_underwater(obj):
         ok, msg = animation_helpers.AnimationHelpers.apply_vegetation_wind(
             obj, 0.09, 170.0, alpha_scale=1.0, plant_type='WATER')
@@ -4261,6 +4266,7 @@ class FO4_OT_VegetationWindSetup(Operator):
                      "object (scan of every wind mesh in the game)"),
         items=[
             ('AUTO',   "Auto (inspect mesh)", "Uses geometry for solid bodies and cards, with the existing plant profiles as a fallback"),
+            ('PARTS',  "Joined plant: each part by itself", "One mesh holding leaf cards and 3D parts: 3D parts sway gently, cards sway more"),
             ('TREE',   "Tree",          "Wind rises along each branch, up to full; low pieces anchored"),
             ('SHRUB',  "Shrub / Bush",  "Along each piece, up to ~185 of 255; low pieces anchored"),
             ('PLANT',  "Plant / Flower / Fungus", "Along each piece, up to ~130; low pieces anchored"),
@@ -8859,7 +8865,7 @@ class FO4_OT_RebakeTextureToNewUV(Operator):
 
         bake_ok = False
         try:
-            bpy.ops.object.bake(type='DIFFUSE')
+            _guarded_bake(type='DIFFUSE')
             bake_ok = True
         except Exception as exc:
             self.report({'ERROR'}, f"Bake failed: {exc}")
@@ -11783,16 +11789,30 @@ def _run_convex_collision_single(obj, simplify_ratio=0.25, collision_type='DEFAU
         return False, (f"Failed to generate collision mesh: {str(e)}", False), None
 
 
+# Only 1 of 6,919 vanilla mesh collisions surveyed 2026-12-22 is clearly over this (InsReactorCore01, 30,795 quads)
+_EXACT_COLLISION_HEAVY = 10000
+
+
 def _run_custom_collision_single(obj, collision_type='BUILDING'):
-    """Shared exact-mesh custom collision generator (with foliage fallback & 255-vert warning)."""
+    """Shared exact-mesh collision generator. The hull fallback further down only runs
+    when PyNifly is too old to write mesh collision (before 28.1)."""
     if not mesh_helpers:
         return False, ("mesh_helpers module not available", False), None
     try:
         collision_obj = mesh_helpers.MeshHelpers.add_custom_collision(
-            obj, collision_type=collision_type
+            obj, collision_type=collision_type, keep_exact=True
         )
         if not collision_obj:
             raise RuntimeError("helper failed to create collision mesh")
+        if collision_obj.get("fo4_collision_exact"):
+            # 2026-12-22: exact means exact, plants included. No limit, no hull.
+            _tris = len(collision_obj.data.polygons)
+            msg = f"Exact collision: {collision_obj.name} ({_tris} tris, same shape as '{obj.name}')"
+            if _tris > _EXACT_COLLISION_HEAVY:
+                msg += (". That is heavy for the game: reduce the UCX_ mesh, or use Auto if you "
+                        "do not need the exact shape")
+                return True, (msg, True), collision_obj
+            return True, (msg, False), collision_obj
         _plant_words = ("tree", "plant", "bush", "shrub", "fung", "spore", "shroom",
                         "grass", "vine", "briar", "kelp", "flower", "leaf", "stock")
         _is_plant = (
@@ -11828,8 +11848,8 @@ def _run_custom_collision_single(obj, collision_type='BUILDING'):
         if collision_obj.get("fo4_collision_used_hull_fallback"):
             msg = (
                 f"'{obj.name}' is too detailed for an exact-mesh "
-                f"collision (FO4's Havok mesh-shape limit is 255 "
-                f"verts) -- fell back to a sealed convex hull, so any "
+                f"collision with this old PyNifly (update PyNifly to "
+                f"28.1 or newer to keep the exact shape) -- fell back to a sealed convex hull, so any "
                 f"doors/windows/openings are now closed. 'Generate "
                 f"Multi-Convex Collision' will NOT reliably fix this on "
                 f"its own -- it splits by spatial position, not by "
@@ -11945,7 +11965,7 @@ class FO4_OT_GenerateCollisionMesh(Operator):
         name="Method",
         items=[
             ('CONVEX', "Convex Hull (Auto)", "Fast simplified convex hull sized to object type"),
-            ('EXACT_MESH', "Exact Mesh (Openings / Caves)", "Keep exact silhouette / doorways when under FO4's 255-vert limit"),
+            ('EXACT_MESH', "Exact Mesh (Openings / Caves)", "Collision is the mesh itself, triangle for triangle: openings stay open, leaves are solid too"),
             ('MULTI_CONVEX', "Multi-Piece Convex (Furniture / Foliage)", "Split disconnected/clustered geometry into multiple UCX_ pieces"),
             ('COMPOUND', "Compound Hulls (Parts)", "Multi-part convex hulls (VHACD via trimesh if installed, or box-split)"),
             ('LOWEST_LOD', "From Lowest LOD", "Build convex hull from existing LOD4/LOD3 mesh if present"),
@@ -12191,9 +12211,8 @@ class FO4_OT_GenerateCollisionMesh(Operator):
 
 class FO4_OT_AddCustomCollision(Operator):
     """Duplicate the selected mesh exactly as-is as the collision source.
-    On export it is written as a convex hull: PyNifly writes Havok mesh
-    shapes with an empty search tree, which crashes Creation Kit, so
-    openings (cave mouths, doorways) get sealed in the exported collision"""
+    It is exported triangle for triangle, so openings (cave mouths,
+    doorways) stay open. Needs PyNifly 28.1 or newer"""
     bl_idname = "fo4.add_custom_collision"
     bl_label = "Add Custom Collision (Exact Mesh)"
     bl_options = {'REGISTER', 'UNDO'}
@@ -12201,7 +12220,7 @@ class FO4_OT_AddCustomCollision(Operator):
     collision_type: EnumProperty(
         name="Collision Type",
         description="Only affects friction/restitution/sound preset -- the "
-                    "shape is exported as a convex hull of the copy",
+                    "shape is the mesh itself",
         items=_COLLISION_TYPES,
         default='BUILDING',
     )
@@ -12646,13 +12665,13 @@ class FO4_OT_RebakeFromSource(Operator):
                 bk.use_pass_direct = bk.use_pass_indirect = False
                 bk.use_pass_color = True
                 mat.node_tree.nodes.active = images["Diffuse"][0]
-                bpy.ops.object.bake(type='DIFFUSE')
+                _guarded_bake(type='DIFFUSE')
             if "Normal" in images:
                 bk.normal_space = 'TANGENT'
                 # FO4 normal maps are DirectX-style (see Retopologize & Bake)
                 bk.normal_r, bk.normal_g, bk.normal_b = 'POS_X', 'NEG_Y', 'POS_Z'
                 mat.node_tree.nodes.active = images["Normal"][0]
-                bpy.ops.object.bake(type='NORMAL')
+                _guarded_bake(type='NORMAL')
         except Exception as exc:
             self.report({'ERROR'}, f"Re-bake failed: {exc}")
             return {'CANCELLED'}
@@ -12770,7 +12789,7 @@ class FO4_OT_RetopologizeAndBake(Operator):
             rb.use_pass_indirect = False
             rb.use_pass_color = True
             mat.node_tree.nodes.active = mat.node_tree.nodes.get("Diffuse")
-            bpy.ops.object.bake(type='DIFFUSE')
+            _guarded_bake(type='DIFFUSE')
         if self.bake_normal:
             rb.normal_space = 'TANGENT'
             # FO4 normal maps are DirectX-style (green points down the
@@ -12780,7 +12799,7 @@ class FO4_OT_RetopologizeAndBake(Operator):
             # along +V of the NIF's top-left UV space.
             rb.normal_r, rb.normal_g, rb.normal_b = 'POS_X', 'NEG_Y', 'POS_Z'
             mat.node_tree.nodes.active = mat.node_tree.nodes.get("Normal")
-            bpy.ops.object.bake(type='NORMAL')
+            _guarded_bake(type='NORMAL')
 
     def execute(self, context):
         if not texture_helpers:
@@ -13707,7 +13726,7 @@ class FO4_OT_BakeVegetationAO(Operator):
             context.view_layer.objects.active = obj
 
             # Bake
-            bpy.ops.object.bake(type='AO')
+            _guarded_bake(type='AO')
 
             # Restore render engine, samples and bake passes
             _restore_render_settings()
@@ -17001,6 +17020,7 @@ class FO4_OT_SmartPrepareWindMesh(Operator):
         name="Wind Type",
         items=[
             ('AUTO',   "Auto (inspect mesh)", "Uses Mesh Inspector geometry case (SOLID_3D / SOLID_WITH_CARDS / CARDS_ONLY)"),
+            ('PARTS',  "Joined plant: each part by itself", "One mesh holding leaf cards and 3D parts: 3D parts sway gently, cards sway more"),
             ('TREE',   "Tree", ""),
             ('SHRUB',  "Shrub / Bush", ""),
             ('PLANT',  "Plant / Flower / Fungus", ""),
@@ -18441,8 +18461,7 @@ def _run_multi_convex_collision_single(obj, context, max_pieces=8):
             f"reliable fix, in Edit Mode select the geometry on each "
             f"side of the opening and Separate by Selection into its "
             f"own object before running this again -- or use 'Custom "
-            f"Collision (Exact Mesh)' if the source is under the 255-vert "
-            f"Havok mesh-shape limit."
+            f"Collision (Exact Mesh)', which keeps every opening."
         )
         return True, (warn_msg, True)
     return True, (msg, False)

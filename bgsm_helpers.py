@@ -1866,7 +1866,8 @@ def keep_existing_reason(dest_path: str, folder: str, src_path: str = "") -> str
     into the mod. *src_path* living inside the game Data folder also counts
     as "the game already has it".
     """
-    if os.path.exists(dest_path):
+    if os.path.exists(dest_path) and not (os.path.isfile(dest_path) and os.path.getsize(dest_path) == 0):
+        # (an empty 0-byte file is a failed conversion, not something to keep -- 2026-12-22)
         return f"kept existing {os.path.basename(dest_path)} (not replaced)"
     gdata = _game_data_root()
     if gdata and os.path.isdir(gdata):
@@ -1959,6 +1960,83 @@ def _existing_bgsm_for(mat, shader_name: str, nif_filepath: str = "") -> str:
         if os.path.isfile(cand):
             return cand
     return ""
+
+def _on_rebuilt_uvs(mat) -> bool:
+    """True when a mesh wearing *mat* had its UVs rebuilt by Smart Decimate.
+
+    Its re-baked maps only fit that new layout, so the original maps named in
+    the linked BGSM must not be put back on it (2026-12-28).
+    """
+    for obj in bpy.data.objects:
+        if obj.type != 'MESH' or not any(slot.material == mat for slot in obj.material_slots):
+            continue
+        if any(uv.active_render and uv.name.startswith("Decimate Bake") for uv in obj.data.uv_layers):
+            return True
+    return False
+
+
+def stage_numbered_bgsm_aliases(mat, nif_filepath, restore):
+    """Use the linked BGSM for a complete batch of numbered texture copies.
+
+    PyNifly writes texture paths from the image nodes even when the material
+    already names a BGSM. Require the exact numbered diffuse/normal/specular
+    batch and the original DDS files before substituting paths for export.
+    A standalone image assignment or unrelated material keeps its own paths.
+    """
+    name = str(mat.get("BSLSP_Shader_Name") or "").replace("/", "\\")
+    if not name.lower().endswith(".bgsm"):
+        return ""
+    if _on_rebuilt_uvs(mat):
+        return ""
+    source = _existing_bgsm_for(mat, name, nif_filepath)
+    if not source or _resource_rel(source, "materials").lower() != name.lower():
+        return ""
+    source = Path(source)
+    try:
+        data = read_bgsm(source.read_bytes())
+    except (OSError, ValueError, IndexError, struct.error):
+        return ""
+
+    texture_root = next(p.parent for p in source.parents if p.name.lower() == "materials") / "Textures"
+    slots = (
+        ("1_1_diffuse_texture_", data.diffuse_texture),
+        ("1_3_normal_texture_", data.normal_texture),
+        ("1_2_specular_texture_", data.smooth_spec_texture),
+        ("1_4_glow_map_texture_", data.glow_texture),
+    )
+    nodes = {}
+    for node in mat.node_tree.nodes:
+        if node.type == "TEX_IMAGE" and node.image:
+            path = Path(bpy.path.abspath(node.image.filepath))
+            nodes.setdefault(path.name.lower(), []).append((node, path.parent))
+
+    matches = []
+    for prefix, texture in slots:
+        relative = Path(_bgsm_texture_ref(texture).replace("\\", "/"))
+        if relative.is_absolute() or relative.drive or ".." in relative.parts:
+            return ""
+        target = texture_root / relative
+        candidates = nodes.get(prefix + target.name.lower(), []) if texture else []
+        if not candidates or not target.is_file():
+            if prefix == "1_4_glow_map_texture_":
+                break
+            return ""
+        matches.append((target, candidates))
+
+    folders = {parent for _, candidates in matches for _, parent in candidates}
+    if len(folders) != 1:
+        return ""
+    try:
+        replacements = [(bpy.data.images.load(str(target), check_existing=True), candidates)
+                        for target, candidates in matches]
+    except RuntimeError as exc:
+        print(f"[FO4Export] Could not load linked BGSM maps for '{mat.name}': {exc}")
+        return ""
+    for image, candidates in replacements:
+        for node, _ in candidates:
+            restore.append((node, node.image))
+            node.image = image
+    return f"'{mat.name}': used {len(matches)} linked BGSM maps in place of numbered texture copies"
 
 
 def ensure_wind_material(mat, nif_filepath: str = "") -> str:

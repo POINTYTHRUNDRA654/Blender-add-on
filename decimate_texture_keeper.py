@@ -5,11 +5,14 @@ from pathlib import Path
 import tempfile
 import time
 
+import bmesh
 import bpy
 import numpy as np
+from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
 
 from .advanced_mesh_helpers import AdvancedMeshHelpers
+from .bake_guard import BakeMemoryError, bake as _guarded_bake   # memory check first (2026-12-27)
 
 SOURCE = "fo4_decimate_source"
 _SOURCE_OBJECT = "fo4_decimate_source_object"
@@ -87,6 +90,15 @@ def _detach(obj, matrix):
     obj.matrix_world = matrix
 
 
+def _bake_matrix(matrix):
+    """New case (Claude 2026-12-22, a Tripo model under a 5x scaled parent baked mostly black).
+    Blender offsets bake rays in object units but limits their length in world units, so on a scaled object
+    the rays stop before they reach the source. Both bake copies share one transform, so a scaled object can
+    bake at normal scale with the same result. Unscaled objects keep their own transform as before."""
+    scaled = matrix.determinant() < 0 or any(abs(value - 1.0) > 0.01 for value in matrix.to_scale())
+    return Matrix.Identity(4) if scaled else matrix
+
+
 def _triangles(mesh):
     mesh.calc_loop_triangles()
     return len(mesh.loop_triangles)
@@ -131,12 +143,14 @@ def _uv_pixels(uv, width, height, shift):
         yield x[inside], y[inside], tri[inside], w[inside] / signed[tri[inside], None]
 
 
-def _uv_damage(mesh, resolution=384):
+def _uv_damage(mesh, resolution=384, material_index=None):
     """Estimate UV area lost to folds/overlap on a subpixel-offset grid."""
     layer = mesh.uv_layers.active
     if layer is None:
         return 1.0, 1.0
     uv = _uv_triangles(mesh, layer)
+    if material_index is not None:
+        uv = uv[[tri.index for tri in mesh.loop_triangles if tri.material_index == material_index]]
     if not np.isfinite(uv).all() or uv.min() < -0.0001 or uv.max() > 1.0001:
         return 1.0, 1.0
     a, b, c = uv.transpose(1, 0, 2)
@@ -153,9 +167,99 @@ def _uv_damage(mesh, resolution=384):
     return float(overlap), float(min(positive, negative) / area)
 
 
+def _collapsed_uv_surface(mesh, layer):
+    """Measure surface area that gets virtually no texture space."""
+    uv = _uv_triangles(mesh, layer)
+    vertices = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    indices = np.empty(len(uv) * 3, dtype=np.int32)
+    mesh.vertices.foreach_get('co', vertices)
+    mesh.loop_triangles.foreach_get('vertices', indices)
+    a, b, c = vertices.reshape(-1, 3)[indices.reshape(-1, 3)].transpose(1, 0, 2)
+    surface = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    uv_area = np.abs(_cross(uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]))
+    if not surface.sum():
+        return 0.0
+    # The density can vary by design. Only flag faces with effectively no UV area.
+    collapsed = uv_area <= surface * (uv_area.sum() / surface.sum()) * 1e-5
+    return float(surface[collapsed].sum() / surface.sum())
+
+
+def _usable_bake_uvs(mesh):
+    layer = mesh.uv_layers.active
+    slots = {poly.material_index for poly in mesh.polygons}
+    return (all(max(_uv_damage(mesh, material_index=slot)) <= 0.02 for slot in slots)
+            and _collapsed_uv_surface(mesh, layer) <= 0.005)
+
+
+def _tuck_stretched_patches(mesh):
+    """Tuck in tiny patch faces whose UVs are smeared across the sheet; return how many.
+
+    AI-made meshes can close pinholes with slivers whose corners lie on different UV islands. A handful of them
+    can cover more texture than the overlap limit allows, although the rest of the map is fine. Only faces that
+    are stretched far beyond the mesh's own density are touched, and only while they are a negligible part of
+    the surface. Every other face keeps its UVs."""
+    layer = mesh.uv_layers.active
+    if layer is None or not mesh.polygons:
+        return 0
+    faces = []
+    for poly in mesh.polygons:
+        points = np.array([mesh.vertices[i].co for i in poly.vertices], dtype=np.float64)
+        uv = np.array([layer.data[i].uv for i in poly.loop_indices], dtype=np.float64)
+        faces.append((poly, points, uv, np.linalg.norm(points - np.roll(points, 1, axis=0), axis=1),
+                      np.linalg.norm(uv - np.roll(uv, 1, axis=0), axis=1)))
+    stretch = np.array([(uv_edge / np.maximum(edge, 1e-9)).max() for _, _, _, edge, uv_edge in faces])
+    if not np.isfinite(stretch).all():
+        return 0
+    density = float(np.median(stretch))
+    longest = np.array([face[4].max() for face in faces])
+    bad = np.flatnonzero((stretch > 5 * density) & (longest > 0.02))
+    area = np.array([poly.area for poly in mesh.polygons])
+    if density <= 0 or not len(bad) or len(bad) > max(4, 0.01 * len(faces)) or area[bad].sum() > 0.005 * area.sum():
+        return 0
+    for index in bad:
+        poly, points, uv, edge, uv_edge = faces[index]
+        # Keep the corner whose neighbours are nearest on the sheet, and lay the face flat from there.
+        anchor = int(np.argmin(uv_edge + np.roll(uv_edge, -1)))
+        normal = np.array(poly.normal, dtype=np.float64)
+        side = int(np.argmin((uv_edge[anchor], uv_edge[(anchor + 1) % len(uv)])))
+        near = (anchor - 1) % len(uv) if side == 0 else (anchor + 1) % len(uv)
+        axis = points[near] - points[anchor]
+        axis -= normal * axis.dot(normal)
+        if np.linalg.norm(axis) < 1e-9:
+            axis = np.cross(normal, (1.0, 0.0, 0.0) if abs(normal[0]) < 0.9 else (0.0, 1.0, 0.0))
+        length = np.linalg.norm(axis)
+        if length < 1e-9:
+            continue
+        axis /= length
+        across = np.cross(normal, axis)
+        toward = uv[near] - uv[anchor]
+        size = np.linalg.norm(toward)
+        toward = toward / size if size > 1e-9 else np.array((1.0, 0.0))
+        turned = np.array((-toward[1], toward[0]))
+        local = points - points[anchor]
+        flat = uv[anchor] + density * ((local @ axis)[:, None] * toward + (local @ across)[:, None] * turned)
+        flat += np.maximum(0, -flat.min(axis=0)) - np.maximum(0, flat.max(axis=0) - 1)
+        for loop, value in zip(poly.loop_indices, flat):
+            layer.data[loop].uv = value
+    return len(bad)
+
+
 def _prepare_uvs(target):
-    if max(_uv_damage(target.data)) <= 0.02:
+    mesh = target.data
+    if _usable_bake_uvs(mesh):
         return "retained"
+    tucked = _tuck_stretched_patches(mesh)
+    if tucked:
+        print(f"[FO4 Decimate] {tucked} tiny patch face(s) were stretched across the texture; tucked in", flush=True)
+        if _usable_bake_uvs(mesh):
+            return "retained"
+    # Keep the inherited map available for inspection and editing. All baked
+    # textures and the game exporter must use the new active map instead.
+    layer = mesh.uv_layers.new(name="Decimate Bake")
+    if layer is None:
+        raise RuntimeError("Keep Texture needs a free UV map slot to repair this layout")
+    mesh.uv_layers.active = layer
+    layer.active_render = True
     methods = bpy.ops.uv.unwrap.get_rna_type().properties['method'].enum_items.keys()
     for method, label in (('ANGLE_BASED', 'angle-based'), ('MINIMUM_STRETCH', 'minimum stretch')):
         if method not in methods:
@@ -166,14 +270,15 @@ def _prepare_uvs(target):
             bpy.ops.uv.unwrap(method=method, margin=0.01)
         finally:
             bpy.ops.object.mode_set(mode='OBJECT')
-        if max(_uv_damage(target.data)) <= 0.02:
+        if _usable_bake_uvs(mesh):
             return label
     bpy.ops.object.mode_set(mode='EDIT')
     try:
+        bpy.ops.mesh.select_all(action='SELECT')
         bpy.ops.uv.smart_project(island_margin=0.01)
     finally:
         bpy.ops.object.mode_set(mode='OBJECT')
-    if max(_uv_damage(target.data)) > 0.02:
+    if not _usable_bake_uvs(mesh):
         raise RuntimeError("Could not find a bakeable UV layout")
     return "Smart UV"
 
@@ -327,13 +432,13 @@ def _bake_image(scene, kind, cage, bake_node, image, uv_name, read_pixels=False)
     bake.max_ray_distance = cage * 2.5
     bake.margin = max(2, min(16, min(image.size) // 128))
     try:
-        result = bpy.ops.object.bake(type=kind, uv_layer=uv_name)
+        result = _guarded_bake(type=kind, uv_layer=uv_name)
     except RuntimeError:
         if scene.cycles.device != 'GPU':
             raise
         print("[FO4 Decimate] GPU bake failed; retrying with Cycles CPU", flush=True)
         scene.cycles.device = 'CPU'
-        result = bpy.ops.object.bake(type=kind, uv_layer=uv_name)
+        result = _guarded_bake(type=kind, uv_layer=uv_name)
     if 'FINISHED' not in result:
         raise RuntimeError(f"Cycles {kind} bake did not finish")
     if read_pixels:
@@ -356,6 +461,15 @@ def _plain_uv_layer(mesh, node):
     if link.from_node.type == 'TEX_COORD' and link.from_socket.identifier == 'UV':
         return default
     return None
+
+
+def _material_uv_layer(obj):
+    """Use the sampled map when plain image nodes agree on a single UV layer."""
+    layers = {layer.name for slot in obj.material_slots for node in _image_nodes(slot.material)
+              if (layer := _plain_uv_layer(obj.data, node)) is not None}
+    if len(layers) == 1:
+        return obj.data.uv_layers.get(next(iter(layers)))
+    return obj.data.uv_layers.active
 
 
 def _surface_transfer(donor, target, material, material_indices, layer, width, height):
@@ -440,15 +554,44 @@ def _repair_image(node, image, uv, alpha):
     image.pixels.foreach_set(rgba.ravel())
 
 
+@contextmanager
+def _bake_material_pair(context, donor, target, index, scratch, isolate):
+    """Keep other slots out of ray hits and out of this slot's texture atlas."""
+    if not isolate:
+        yield donor, target
+        return
+    copies = []
+    try:
+        for obj in (donor, target):
+            copy = _mesh_copy(obj, context.scene.collection, obj.name + "__BakeSlot")
+            copies.append(copy)
+            mesh = bmesh.new()
+            try:
+                mesh.from_mesh(copy.data)
+                faces = [face for face in mesh.faces if face.material_index != index]
+                bmesh.ops.delete(mesh, geom=faces, context='FACES')
+                mesh.to_mesh(copy.data)
+            finally:
+                mesh.free()
+            if not copy.data.polygons:
+                raise RuntimeError(f"Material slot {index + 1} has no faces on the bake source or target")
+        copies[1].data.materials.clear()
+        copies[1].data.materials.append(scratch)
+        yield tuple(copies)
+    finally:
+        for copy in copies:
+            _remove_copy(copy)
+
+
 def _bake_maps(context, donor, target, materials, material_indices, repair, scratch, images, folder):
     scene = context.scene
-    target.data.materials.clear()
-    target.data.materials.append(scratch)
+    isolate = len({poly.material_index for poly in donor.data.polygons} | set(material_indices)) > 1
+    if not isolate:
+        target.data.materials.clear()
+        target.data.materials.append(scratch)
     uv_name = target.data.uv_layers.active.name
     bake_node = scratch.node_tree.nodes.new('ShaderNodeTexImage')
     scratch.node_tree.nodes.active = bake_node
-    cage = _cage_distance(donor, target)
-    _select(context, target, donor)
     bake = scene.render.bake
     settings = dict(use_selected_to_active=True, target='IMAGE_TEXTURES', use_clear=True,
                     use_cage=False, cage_object=None, margin_type='EXTEND', normal_space='TANGENT',
@@ -469,66 +612,13 @@ def _bake_maps(context, donor, target, materials, material_indices, repair, scra
             source_material = donor.data.materials[index]
             if not source_material.use_nodes:
                 continue
-            source_nodes = list(_texture_paths(source_material.node_tree))
-            transfer_key, transfer = None, None
-            for ordinal, (groups, source_node) in enumerate(source_nodes, 1):
-                started = time.perf_counter()
-                original = source_node.image
-                name = Path(original.filepath or original.name).stem
-                width, height = original.size
-                normal = _normal_node(source_node)
-                alpha = not normal and original.channels == 4 and original.alpha_mode != 'NONE'
-                image = bpy.data.images.new(f"{name}_decimated", width, height, alpha=alpha)
-                images.append(image)
-                image.colorspace_settings.name = original.colorspace_settings.name
-                if normal:
-                    _bake_image(scene, 'NORMAL', cage, bake_node, image, uv_name)
-                else:
-                    with _image_emission(donor.data.materials, source_material, source_node, groups, 'Color'):
-                        _bake_image(scene, 'EMIT', cage, bake_node, image, uv_name)
-                if alpha:
-                    alpha_image = bpy.data.images.new("Decimate alpha", width, height, alpha=False)
-                    alpha_image.colorspace_settings.name = 'Non-Color'
-                    try:
-                        with _image_emission(donor.data.materials, source_material, source_node, groups, 'Alpha'):
-                            values = _bake_image(scene, 'EMIT', cage, bake_node, alpha_image, uv_name, read_pixels=True)
-                        rgba = np.empty(width * height * 4, dtype=np.float32)
-                        image.pixels.foreach_get(rgba)
-                        rgba[3::4] = values[:, 0]
-                        image.pixels.foreach_set(rgba)
-                    finally:
-                        bpy.data.images.remove(alpha_image)
-                layer = _plain_uv_layer(donor.data, source_node) if repair and not normal else None
-                if layer:
-                    key = (layer.name, width, height)
-                    if transfer_key != key:
-                        transfer = _surface_transfer(donor, target, index, material_indices, layer, width, height)
-                        transfer_key = key
-                    _repair_image(source_node, image, transfer, alpha)
-                stem = bpy.path.clean_name(name) or "texture"
-                node_name = bpy.path.clean_name(source_node.name)
-                out = folder / f"{index + 1}_{ordinal}_{node_name}_{stem}.png"
-                image.filepath_raw = str(out)
-                image.file_format = 'PNG'
-                image.save()
-                if not out.is_file() or not out.stat().st_size:
-                    raise RuntimeError(f"Cycles did not write {out.name}")
-                if bpy.data.filepath:
-                    image.filepath_raw = bpy.path.relpath(str(out))
-                tree = material.node_tree
-                for group in groups:
-                    tree = tree.nodes[group.name].node_tree
-                node = tree.nodes[source_node.name]
-                node.image = image
-                vector = node.inputs['Vector']
-                for link in list(vector.links):
-                    tree.links.remove(link)
-                uv_node = tree.nodes.new('ShaderNodeUVMap')
-                uv_node.uv_map = uv_name
-                tree.links.new(uv_node.outputs['UV'], vector)
-                if normal and source_node.name != 'Normal_Texture':
-                    _green_flip(tree, node, uv_name)
-                print(f"[FO4 Decimate] {out.name} ({width}x{height}), {time.perf_counter() - started:.2f} s", flush=True)
+            with _bake_material_pair(context, donor, target, index, scratch, isolate) as (high, low):
+                cage = _cage_distance(high, low)
+                _select(context, low, high)
+                slot_indices = (np.full(len(low.data.polygons), index, dtype=np.int32)
+                                if isolate else material_indices)
+                _bake_slot(scene, high, low, source_material, material, index, slot_indices, repair,
+                           bake_node, uv_name, cage, images, folder)
     finally:
         for key, value in old_bake.items():
             setattr(bake, key, value)
@@ -536,9 +626,72 @@ def _bake_maps(context, donor, target, materials, material_indices, repair, scra
         scene.render.engine = old_engine
 
 
-def _uv_tiles(mesh):
-    """True when the active UV map goes outside 0-1: a tiling texture (2026-12-16)."""
-    layer = mesh.uv_layers.active
+def _bake_slot(scene, donor, target, source_material, material, index, material_indices, repair,
+               bake_node, uv_name, cage, images, folder):
+    source_nodes = list(_texture_paths(source_material.node_tree))
+    transfer_key, transfer = None, None
+    for ordinal, (groups, source_node) in enumerate(source_nodes, 1):
+        started = time.perf_counter()
+        original = source_node.image
+        name = Path(original.filepath or original.name).stem
+        width, height = original.size
+        normal = _normal_node(source_node)
+        alpha = not normal and original.channels == 4 and original.alpha_mode != 'NONE'
+        image = bpy.data.images.new(f"{name}_decimated", width, height, alpha=alpha)
+        images.append(image)
+        image.colorspace_settings.name = original.colorspace_settings.name
+        if normal:
+            _bake_image(scene, 'NORMAL', cage, bake_node, image, uv_name)
+        else:
+            with _image_emission(donor.data.materials, source_material, source_node, groups, 'Color'):
+                _bake_image(scene, 'EMIT', cage, bake_node, image, uv_name)
+        if alpha:
+            alpha_image = bpy.data.images.new("Decimate alpha", width, height, alpha=False)
+            alpha_image.colorspace_settings.name = 'Non-Color'
+            try:
+                with _image_emission(donor.data.materials, source_material, source_node, groups, 'Alpha'):
+                    values = _bake_image(scene, 'EMIT', cage, bake_node, alpha_image, uv_name, read_pixels=True)
+                rgba = np.empty(width * height * 4, dtype=np.float32)
+                image.pixels.foreach_get(rgba)
+                rgba[3::4] = values[:, 0]
+                image.pixels.foreach_set(rgba)
+            finally:
+                bpy.data.images.remove(alpha_image)
+        layer = _plain_uv_layer(donor.data, source_node) if repair and not normal else None
+        if layer:
+            key = (layer.name, width, height)
+            if transfer_key != key:
+                transfer = _surface_transfer(donor, target, index, material_indices, layer, width, height)
+                transfer_key = key
+            _repair_image(source_node, image, transfer, alpha)
+        stem = bpy.path.clean_name(name) or "texture"
+        node_name = bpy.path.clean_name(source_node.name)
+        out = folder / f"{index + 1}_{ordinal}_{node_name}_{stem}.png"
+        image.filepath_raw = str(out)
+        image.file_format = 'PNG'
+        image.save()
+        if not out.is_file() or not out.stat().st_size:
+            raise RuntimeError(f"Cycles did not write {out.name}")
+        if bpy.data.filepath:
+            image.filepath_raw = bpy.path.relpath(str(out))
+        tree = material.node_tree
+        for group in groups:
+            tree = tree.nodes[group.name].node_tree
+        node = tree.nodes[source_node.name]
+        node.image = image
+        vector = node.inputs['Vector']
+        for link in list(vector.links):
+            tree.links.remove(link)
+        uv_node = tree.nodes.new('ShaderNodeUVMap')
+        uv_node.uv_map = uv_name
+        tree.links.new(uv_node.outputs['UV'], vector)
+        if normal and source_node.name != 'Normal_Texture':
+            _green_flip(tree, node, uv_name)
+        print(f"[FO4 Decimate] {out.name} ({width}x{height}), {time.perf_counter() - started:.2f} s", flush=True)
+
+
+def _uv_tiles(mesh, layer):
+    """True when the texture's UV map goes outside 0-1."""
     if layer is None or not mesh.loops:
         return False
     uv = np.empty(len(mesh.loops) * 2, dtype=np.float32)
@@ -546,9 +699,10 @@ def _uv_tiles(mesh):
     return bool(np.isfinite(uv).all() and (uv.min() < -0.001 or uv.max() > 1.001))
 
 
-def _uv_fold(mesh):
+def _uv_fold(mesh, layer=None):
     """Share of UV area wound the 'wrong' way (folds), valid for any UV range (tiling too)."""
-    layer = mesh.uv_layers.active
+    if layer is None:
+        layer = mesh.uv_layers.active
     if layer is None:
         return 0.0
     uv = _uv_triangles(mesh, layer)
@@ -558,7 +712,35 @@ def _uv_fold(mesh):
     return float(min(pos, neg) / max(pos + neg, 1e-12))
 
 
-def _decimate_tiled(context, obj, source, original, selected, **options):
+def _uv_shared(mesh, layer, resolution=512):
+    """How many times one material's part of the sheet is covered on average (1 = every spot used once); the highest
+    over the materials, because two materials stacked on each other have their own images and share nothing."""
+    if layer is None or not mesh.polygons:
+        return 0.0
+    uv = _uv_triangles(mesh, layer)
+    if not np.isfinite(uv).all() or uv.min() < -0.001 or uv.max() > 1.001:
+        return 0.0
+    slots = np.array([tri.material_index for tri in mesh.loop_triangles])
+    most = 0.0
+    for slot in np.unique(slots):
+        counts = np.zeros((resolution, resolution), dtype=np.int32)
+        for x, y, _, _ in _uv_pixels(uv[slots == slot], resolution, resolution, (0.381, 0.619)):
+            np.add.at(counts, (y, x), 1)
+        most = max(most, float(counts.sum() / max(1, np.count_nonzero(counts))))
+    return most
+
+
+def _keeps_shared_sheet(mesh, layer):
+    """New case (Claude 2026-12-24, Billy: TreeGS01's bark came out blurry).
+    A tree sheet holds a few bark strips and leaves that many branches SHARE. The overlap test read that sharing as
+    damage, unwrapped every branch to its own patch and re-baked: 6.9 -> 1.9 pixels per unit, and the exported material
+    still named the original textures. Unique space for every branch can never hold the shared detail, so keep the
+    original UVs and textures. Only for sheets used at least twice over, whose faces all have texture space; a map with
+    a few folds or collapsed faces is still repaired and re-baked as before."""
+    return _uv_shared(mesh, layer) >= 2.0 and _collapsed_uv_surface(mesh, layer) <= 0.005
+
+
+def _decimate_tiled(context, obj, source, original, active_uv_name, selected, kind="tiling", **options):
     """New case (Claude 2026-12-16, Billy: a reduced GS spore pod came out blurry and washed out).
     The original UVs TILE (outside 0-1). The bake path below treated that as 'damaged UVs', unwrapped the whole mesh
     into one 0-1 square and re-baked: a texture meant to repeat ~10x was stretched once over the mesh (HWGlowingSea03:72:
@@ -569,12 +751,14 @@ def _decimate_tiled(context, obj, source, original, selected, **options):
     target = None
     try:
         target = _mesh_copy(original, context.scene.collection, obj.name + "__DecimateWork")
+        target.data.uv_layers.active = target.data.uv_layers[active_uv_name]
         _select(context, target)
         ok, message, stats = AdvancedMeshHelpers.smart_decimate(target, **options)
         if not ok or not target.data.polygons:
             return False, message if not ok else "Decimation removed every face", {}
         after = _triangles(target.data)
-        fold_before, fold_after = _uv_fold(original.data), _uv_fold(target.data)
+        fold_before = _uv_fold(original.data, original.data.uv_layers[active_uv_name])
+        fold_after = _uv_fold(target.data)
         if source is None:
             source = _snapshot(context, obj)
         materials = list(target.data.materials)
@@ -585,13 +769,13 @@ def _decimate_tiled(context, obj, source, original, selected, **options):
         obj[SOURCE] = source.name
         obj[_SOURCE_OBJECT] = source
         stats['texture_bake'] = False
-        stats['uv'] = 'tiling kept'
-        msg = (f"Decimated {base:,} → {after:,} tris; tiling UVs and the original textures kept "
-               f"(a tiling texture needs no re-bake) in {time.perf_counter() - start:.1f} s")
+        stats['uv'] = f'{kind} kept'
+        msg = (f"Decimated {base:,} → {after:,} tris; {kind} UVs and the original textures kept "
+               f"(a {kind} texture needs no re-bake) in {time.perf_counter() - start:.1f} s")
         if fold_after > fold_before + 0.02:
             msg += (f". Note: UV folds went from {fold_before:.1%} to {fold_after:.1%} of the area - "
                     "check the texture where the mesh was reduced most")
-        print(f"[FO4 Decimate] UVs tiling kept; fold {fold_before:.3f} -> {fold_after:.3f}", flush=True)
+        print(f"[FO4 Decimate] UVs {kind} kept; fold {fold_before:.3f} -> {fold_after:.3f}", flush=True)
         return True, msg, stats
     finally:
         if target:
@@ -617,13 +801,22 @@ def decimate(context, obj, **options):
     if source and not any(_image_nodes(slot.material) for slot in source.material_slots):
         return False, "Decimate source textures are missing. Use Forget Decimate Source to start fresh.", {}
 
-    if _uv_tiles(original.data):   # 2026-12-16 new case: tiling UVs keep their textures, no unwrap/re-bake
-        return _decimate_tiled(context, obj, source, original, list(context.selected_objects), **options)
+    texture_uv = _material_uv_layer(original)
+    if _uv_tiles(original.data, texture_uv):
+        return _decimate_tiled(context, obj, source, original, texture_uv.name,
+                               list(context.selected_objects), **options)
+    if _keeps_shared_sheet(original.data, texture_uv):
+        # This case restarts from the full-detail original, so a ratio has to stay relative to the mesh as it is now.
+        if not options.get('target_poly_count'):
+            now = len(obj.data.polygons) / max(1, len(original.data.polygons))
+            options['ratio'] = min(1.0, options.get('ratio', 0.5) * now)
+        return _decimate_tiled(context, obj, source, original, texture_uv.name,
+                               list(context.selected_objects), kind="shared", **options)
 
     start = time.perf_counter()
     selected = list(context.selected_objects)
     collection = context.scene.collection
-    matrix = obj.matrix_world.copy()
+    matrix = _bake_matrix(obj.matrix_world.copy())
     before = _triangles(obj.data)
     target = donor = scratch = None
     materials, donor_materials, images, group_copies = [], [], [], []
@@ -631,6 +824,9 @@ def decimate(context, obj, **options):
     committed = False
     try:
         target = _mesh_copy(obj, collection, obj.name + "__DecimateWork")
+        target_uv = _material_uv_layer(target)
+        if target_uv:
+            target.data.uv_layers.active = target_uv
         _select(context, target)
         ok, message, stats = AdvancedMeshHelpers.smart_decimate(target, **options)
         if not ok or not target.data.polygons:
@@ -651,6 +847,7 @@ def decimate(context, obj, **options):
         if material_indices.max() >= len(materials):
             raise RuntimeError("Material slots changed; use Forget Decimate Source to start fresh")
         uv_method = _prepare_uvs(target)
+        target.data.uv_layers.active.active_render = True
         context.view_layer.update()
         scratch = bpy.data.materials.new("Decimate bake target")
         scratch.use_nodes = True
@@ -674,11 +871,12 @@ def decimate(context, obj, **options):
         obj[_SOURCE_OBJECT] = source
         committed = True
         stats['texture_bake'] = True
+        stats['uv'] = uv_method
         seconds = time.perf_counter() - start
         print(f"[FO4 Decimate] UVs {uv_method}; PNGs in {folder}", flush=True)
         return True, (f"Decimated {before:,} → {after:,} tris; textures re-baked from the original "
-                      f"({len(images)} maps) in {seconds:.1f} s. PNGs: {folder}"), stats
-    except (RuntimeError, ValueError, OSError) as error:
+                      f"({len(images)} maps, UVs {uv_method}) in {seconds:.1f} s. PNGs: {folder}"), stats
+    except (RuntimeError, ValueError, OSError, BakeMemoryError) as error:
         return False, f"Keep Texture failed: {error}", {}
     finally:
         for working in (donor, target):

@@ -652,6 +652,45 @@ def _convex_hull_for_havok(collision_obj, sf):
     return verts, faces
 
 
+def exact_collision_supported() -> bool:
+    """True when PyNifly's packer writes mesh collision with its search tree
+    and as many sections as needed (PyNifly 28.1+, 2026-08-16). Older ones
+    wrote an empty tree, which crashes Creation Kit."""
+    try:
+        from io_scene_nifly.pyn import bhk_autopack as _bap
+    except Exception:
+        return False
+    return all(hasattr(_bap, n) for n in ("_split_cm_sections", "_emit_axis4_tree", "_emit_axis5_tree"))
+
+
+def _wants_exact(collision_obj) -> bool:
+    """Made by the Exact Mesh button (fo4_collision_exact) and writable."""
+    return bool(collision_obj.get("fo4_collision_exact")) and exact_collision_supported()
+
+
+def _exact_mesh_for_havok(collision_obj, sf):
+    """World-space triangles of *collision_obj* in Havok units, as
+    (verts, faces): every triangle kept, only zero-area ones and unused
+    points left out. Winding is kept facing outward on mirrored objects."""
+    me = collision_obj.data
+    mw = collision_obj.matrix_world
+    me.calc_loop_triangles()
+    co = [mw @ v.co for v in me.vertices]
+    flip = mw.determinant() < 0
+    remap, verts, faces = {}, [], []
+    for t in me.loop_triangles:
+        a, b, c = t.vertices
+        if (co[b] - co[a]).cross(co[c] - co[a]).length_squared == 0.0:
+            continue
+        tri = (a, c, b) if flip else (a, b, c)
+        for i in tri:
+            if i not in remap:
+                remap[i] = len(verts)
+                verts.append(tuple(co[i] / sf))
+        faces.append([remap[i] for i in tri])
+    return verts, faces
+
+
 def _block_layout(data: bytes):
     """(types per block, data offset per block, size per block) of a FO4 NIF."""
     o = data.index(b'\n') + 1
@@ -881,6 +920,14 @@ def install_vanilla_hull_packer() -> bool:
         from io_scene_nifly.pyn import bhk_autopack as _bap
     except Exception:
         return False
+    if hasattr(_bap, "_build_capsule_shape"):
+        # PyNifly 30.4+ writes vanilla-style hulls itself and passes extra arguments, which our builder does not
+        # take (every hull went missing from the NIF). An add-on 5.7.2 or older loaded earlier in this Blender
+        # session may have put its builder there: give PyNifly its own back (2026-12-22).
+        if getattr(_bap._build_convex_polytope_shape, "_fo4_vanilla", False):
+            import importlib
+            importlib.reload(_bap)
+        return True
     if not getattr(_bap._build_convex_polytope_shape, "_fo4_vanilla", False):
         _bap._build_convex_polytope_shape = _vanilla_convex_polytope_shape
     return True
@@ -1310,6 +1357,94 @@ def patch_texture_set_paths(exported_path) -> dict:
     return report
 
 
+def _texture_roots(exported_path) -> list:
+    """Data folders whose real file names can tell the capitals: the export's own, then the open images'."""
+    paths = [str(exported_path or "")]
+    try:
+        import bpy
+        paths += [bpy.path.abspath(im.filepath) for im in bpy.data.images if im.filepath]
+    except Exception:
+        pass
+    roots = []
+    for p in paths:
+        low = p.replace("/", "\\").lower()
+        for part in ("\\meshes\\", "\\textures\\"):
+            k = low.rfind(part)
+            if k > 0 and p[:k] not in roots:
+                roots.append(p[:k])
+    return roots
+
+
+def patch_texture_path_capitals(exported_path, roots=None) -> dict:
+    """Added case 2026-12-24 (Billy: 'Landscape\\Plants\\DeadShrubGS_d.dds' comes back all lower case). PyNifly
+    lower-cases a texture path when it finds the file (find_referenced_file). The game does not care; Billy names
+    files the vanilla way. An all-lower-case path takes the spelling of the real file on disk; a path that already
+    has capitals, or whose file is not found, is left alone. Same length, so only those bytes change."""
+    report = {"restored": [], "could_not_restore": []}
+    try:
+        data = bytearray(open(exported_path, "rb").read())
+        types, offsets, _sizes = _block_layout(bytes(data))
+    except Exception as e:
+        report["could_not_restore"].append(f"texture path capitals ({e})")
+        return report
+    if roots is None:
+        roots = _texture_roots(exported_path)
+    listing = {}
+
+    def names(folder):
+        if folder not in listing:
+            try:
+                listing[folder] = {n.lower(): n for n in os.listdir(folder)}
+            except OSError:
+                listing[folder] = {}
+        return listing[folder]
+
+    def real_spelling(path):
+        for root in roots:
+            here, out = root, []
+            for part in path.split("\\"):
+                n = names(here).get(part)
+                if n is None:
+                    break
+                out.append(n)
+                here = os.path.join(here, n)
+            else:
+                got = "\\".join(out)
+                if got != path:
+                    return got
+        return None
+
+    fixed = 0
+    for i, t in enumerate(types):
+        if t != "BSShaderTextureSet":
+            continue
+        q = offsets[i]
+        n = struct.unpack_from("<I", data, q)[0]
+        q += 4
+        for _ in range(n):
+            ln = struct.unpack_from("<I", data, q)[0]
+            s = bytes(data[q + 4:q + 4 + ln]).decode("latin1")
+            if s and s == s.lower() and s.startswith("textures\\"):
+                got = real_spelling(s)
+                try:
+                    b = got.encode("latin1") if got else b""
+                except UnicodeEncodeError:
+                    b = b""
+                if len(b) == ln:
+                    data[q + 4:q + 4 + ln] = b
+                    fixed += 1
+            q += 4 + ln
+    if not fixed:
+        return report
+    try:
+        open(exported_path, "wb").write(bytes(data))
+    except Exception as e:
+        report["could_not_restore"].append(f"texture path capitals (could not write: {e})")
+        return report
+    report["restored"].append(f"capitals kept in {fixed} texture path(s)")
+    return report
+
+
 def _header_strings(data: bytes):
     """The header string table of a FO4 NIF (block names, material paths)."""
     o = data.index(b'\n') + 1
@@ -1346,7 +1481,8 @@ def _split_loose_collision_parts(objs):
     import bpy
     out, tmp = [], []
     for o in objs:
-        if o.get('pynCollisionShapeType', 'polytope') == 'sphere':
+        # an exact mesh stays one body: its pieces are not hulled (2026-12-22)
+        if o.get('pynCollisionShapeType', 'polytope') == 'sphere' or _wants_exact(o):
             out.append(o)
             continue
         me = o.data
@@ -1483,7 +1619,18 @@ def _patch_native_collision_pieces(exported_path, collision_objs, physics_from=N
             max_angular_velocity=first.get('pynPhysMaxAngVel', 31.57),
         )
         shapes = []
+        n_exact = 0
         for o in objs:
+            if _wants_exact(o):
+                verts, faces = _exact_mesh_for_havok(o, sf)
+                if faces:
+                    n_exact += 1
+                    shapes.append(CollisionShape(
+                        shape_type='compressed_mesh', name=o.name, transform=None, verts=verts,
+                        faces=faces, convex_radius=0.0, children=[], physics=physics))
+                else:
+                    report["could_not_restore"].append(f"collision piece '{o.name}' (no triangles, skipped)")
+                continue
             verts, faces = _convex_hull_for_havok(o, sf)
             if len(verts) < 4:
                 report["could_not_restore"].append(f"collision piece '{o.name}' (flat or empty, skipped)")
@@ -1571,7 +1718,8 @@ def _patch_native_collision_pieces(exported_path, collision_objs, physics_from=N
             else:
                 report["could_not_restore"].append(f"Havok material ({mat_msg})")
         report["restored"].append(
-            f"Havok collision ({len(shapes)} convex pieces, one physics system each"
+            (f"Havok collision ({len(shapes)} convex pieces, one physics system each" if not n_exact else
+             f"Havok collision ({n_exact} exact mesh(es), {len(shapes) - n_exact} convex piece(s), one physics system each")
             + (f", added next to the {existing_colls} collision(s) the file already had)" if keep_root else ")"))
     except Exception as exc:
         report["could_not_restore"].append(f"Havok multi-piece collision ({exc})")
@@ -1644,7 +1792,13 @@ def patch_native_collision(exported_path, collision_obj) -> dict:
                 sphere_radius=radius, physics=physics,
             )
         else:
-            if shape_type == 'compressed_mesh':
+            if shape_type == 'compressed_mesh' and _wants_exact(collision_obj):
+                verts, faces = _exact_mesh_for_havok(collision_obj, sf)
+                if not faces:
+                    report["could_not_restore"].append("Havok collision (exact mesh has no triangles)")
+                    return report
+                report["restored"].append(f"exact-mesh collision, {len(faces)} triangles")
+            elif shape_type == 'compressed_mesh':
                 # PyNifly (v27 and v28 alike) writes hknpCompressedMeshShape
                 # with an empty search tree: 0 tree nodes and an empty
                 # triangle bitfield. All 167,285 vanilla compressed-mesh
@@ -1657,7 +1811,7 @@ def patch_native_collision(exported_path, collision_obj) -> dict:
                 shape_type = 'polytope'
                 report["restored"].append(
                     "exact-mesh collision written as a convex hull "
-                    "(PyNifly cannot build the compressed-mesh tree CK needs)")
+                    "(made without the Exact Mesh button, or PyNifly older than 28.1)")
             else:
                 verts = [tuple(world_mat @ v.co / sf) for v in collision_obj.data.vertices]
                 faces = [list(p.vertices) for p in collision_obj.data.polygons]

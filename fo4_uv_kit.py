@@ -23,6 +23,7 @@ import bpy
 import bmesh
 from bpy.props import EnumProperty, FloatProperty, IntProperty
 from bpy.types import Operator, Panel
+from .bake_guard import bake as _guarded_bake   # memory check first (2026-12-27)
 
 try:
     from .ui_panels import _FO4SubPanel
@@ -310,7 +311,7 @@ def _bake_emit(context, obj, size, build_material, image_name):
             o.select_set(False)
         obj.select_set(True)
         context.view_layer.objects.active = obj
-        bpy.ops.object.bake(type='EMIT')
+        _guarded_bake(type='EMIT')
     finally:
         for i, slot in enumerate(obj.material_slots):
             slot.material = saved_slots[i] if i < len(saved_slots) else None
@@ -1336,6 +1337,12 @@ class FO4_PT_UVKitPanel(_FO4SubPanel):
         box.operator("fo4.uvkit_checker", icon='TEXTURE_DATA')
 
         box = layout.box()
+        box.label(text="UV reversed from the texture?", icon='MOD_MIRROR')
+        row = box.row(align=True)
+        row.operator("fo4.uv_fit_texture", text="Check", icon='VIEWZOOM').only_check = True
+        row.operator("fo4.uv_fit_texture", text="Flip UV to Match Texture", icon='MOD_MIRROR').only_check = False
+
+        box = layout.box()
         box.label(text="Bake maps for texture painting", icon='RENDER_STILL')
         box.operator("fo4.uvkit_bake_curvature", icon='MOD_SMOOTH')
         row = box.row(align=True)
@@ -1356,6 +1363,8 @@ classes = (
 
 
 def register():
+    from . import uv_texture_fit
+    uv_texture_fit.register()
     bpy.types.Scene.fo4_uvkit_category = EnumProperty(
         name="Vanilla Category", items=_density_items_static(),
         default="PROPS", description="Vanilla category to match")
@@ -1380,6 +1389,8 @@ def _density_items_static():
 
 
 def unregister():
+    from . import uv_texture_fit
+    uv_texture_fit.unregister()
     for cls in reversed(classes):
         try:
             bpy.utils.unregister_class(cls)

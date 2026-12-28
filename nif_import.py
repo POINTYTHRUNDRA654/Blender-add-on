@@ -129,4 +129,11 @@ def import_nif(context, filepath, shrink=True, repair_textures=True):
         fo4_scale.shrink_imported(context, new)
 
     note = repair_imported_textures(context, new, filepath) if repair_textures else ""
+    from .plant_wind import is_split_piece
+    pieces = [o for o in new if o.type == 'MESH' and is_split_piece(o.name)]
+    if len(pieces) > 1:          # 2026-12-27: Billy joined such a plant by hand without knowing why it was in pieces
+        whole = filepath + ".before_rigid_sway"
+        note += (f" -- this plant was cut into {len(pieces)} pieces by Rigid Sway, which also switched its wind off. "
+                 + (f"The whole plant is still next to it: {os.path.basename(whole)}" if os.path.isfile(whole)
+                    else "To use normal wind, join the pieces of each plant (Ctrl+J), then run the wind again"))
     return True, new, f"Imported NIF: {filename}{note}"

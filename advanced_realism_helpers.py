@@ -1493,6 +1493,14 @@ class FO4_PT_AdvancedRealismPanel(Panel):
         if getattr(scene, "fo4_surface_overlay_status", ""):
             overlay_box.label(text=scene.fo4_surface_overlay_status[:160], icon="INFO")
 
+        foliage_box = layout.box()   # 2026-12-27
+        foliage_box.label(text="9) Open Up Foliage (ivy, vines, bushes)", icon="OUTLINER_OB_CURVES")
+        foliage_box.label(text="Solid mat of leaves -> gaps, vines and whole leaves; your files stay as they are")
+        row = foliage_box.row(); row.enabled = bool(has_mesh)
+        row.operator("fo4.open_up_foliage", text="Open Up Foliage...", icon="ADD")
+        if scene.get("fo4_foliage_status"):
+            foliage_box.label(text=str(scene["fo4_foliage_status"])[:160], icon="INFO")
+
 
 classes = (
     FO4_OT_ApplyGameLookPreview,
@@ -1513,7 +1521,12 @@ try:   # 2026-12-17: Surface Overlay (moss / wet / rust / chipped paint layer on
 except Exception as _e:   # never let it take the Realism panel down
     print(f"\u26a0 Surface Overlay not loaded: {_e}")
     _overlay_classes = ()
-classes = classes + tuple(_overlay_classes) + (FO4_PT_AdvancedRealismPanel,)
+try:   # 2026-12-27: Open Up Foliage (gaps, vines and whole leaves on a solid foliage texture)
+    from .foliage_opener import classes as _foliage_classes
+except Exception as _e:
+    print(f"\u26a0 Open Up Foliage not loaded: {_e}")
+    _foliage_classes = ()
+classes = classes + tuple(_overlay_classes) + tuple(_foliage_classes) + (FO4_PT_AdvancedRealismPanel,)
 
 
 

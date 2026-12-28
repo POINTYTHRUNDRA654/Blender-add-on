@@ -59,6 +59,7 @@ import math
 import os
 import tempfile
 from typing import Optional
+from .bake_guard import bake as _guarded_bake   # memory check first (2026-12-27)
 
 
 # ---------------------------------------------------------------------------
@@ -622,7 +623,7 @@ def bake_glow_map_sequence(obj, output_dir: str,
             try:
                 bpy.context.view_layer.objects.active = obj
                 obj.select_set(True)
-                bpy.ops.object.bake(
+                _guarded_bake(
                     type='EMIT',
                     use_clear=True,
                     margin=4,

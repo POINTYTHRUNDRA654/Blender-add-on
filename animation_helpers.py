@@ -1524,8 +1524,12 @@ class AnimationHelpers:
         detected = None
         case_note = ""
         if use_mesh_inspector:
-            from .plant_wind import classify_wind, geometry_weights
+            from .plant_wind import (BY_PART_NOTE, by_part_weights, classify_wind, geometry_weights,
+                                     wants_by_part)
 
+            by_part = wants_by_part(mesh_obj, plant_type)      # new case 2026-12-27
+            if plant_type == 'PARTS':
+                plant_type = 'AUTO'
             detected = classify_wind(mesh_obj, plant_type, axis, invert, reference_nif)
         mesh_obj.pop("fo4_wind_geometry_case", None)
 
@@ -1552,8 +1556,10 @@ class AnimationHelpers:
                 AnimationHelpers.detect_wind_plant_type(mesh_obj)
             # Keep the established cloth and separate trunk/canopy wind cases.
             split_tree = per_piece and current_type == 'TREE' and AnimationHelpers._split_tree_parts(mesh_obj)
-            if current_type not in AnimationHelpers.WIND_CLOTH_TYPES and not split_tree:
-                new_weights, case_note = geometry_weights(detected, coords, base_anchor)
+            part_weights = by_part_weights(detected, coords, base_anchor) if by_part else None
+            if part_weights is not None or (current_type not in AnimationHelpers.WIND_CLOTH_TYPES and not split_tree):
+                new_weights, case_note = ((part_weights, BY_PART_NOTE) if part_weights is not None
+                                          else geometry_weights(detected, coords, base_anchor))
                 if new_weights is not None:
                     mesh_obj["fo4_wind_geometry_case"] = detected.body_type.value
                     mesh_obj["fo4_wind_type"] = current_type

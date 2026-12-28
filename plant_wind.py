@@ -1,4 +1,6 @@
 """Wind weight cases selected by mesh geometry."""
+import re
+
 import numpy as np
 
 from .mesh_inspector import BodyType, inspect_mesh
@@ -89,4 +91,65 @@ def _flutter(result, vertices, card_vertices, height, tree_type):
         weights[close] = 0
     weights[fixed] = 0
     weights[list(result.root_vertices)] = 0
+    return weights
+
+# ---------------------------------------------------------------- one mesh holding cards AND 3D parts (2026-12-27)
+# Billy, GSBldgShellBrick02: a plant cut up by Rigid Sway was joined again and got one answer for the whole mesh
+# (12 cards painted as solid 3D). New case, decided part by part. It runs only when asked for (wind type PARTS) or
+# when the names show Rigid Sway pieces; every other mesh keeps the cases above.
+BY_PART_NOTE = "Detected: joined plant — each part by itself (3D parts gentle, cards sway)"
+CARD_PART_MAX = .51        # vanilla plant median, the add-on's PLANT value
+_SPLIT_PIECE = re.compile(r"_(?:Leaf|Stalk|Still)\d+(?=$|[:._])")
+
+
+def is_split_piece(name):
+    """True for the piece names Rigid Sway writes (GSFungusGroup03_4_Leaf12:0)."""
+    return bool(_SPLIT_PIECE.search(name or ""))
+
+
+def wants_by_part(obj, plant_type):
+    return plant_type == 'PARTS' or (plant_type in {'AUTO', None} and is_split_piece(obj.name))
+
+
+def by_part_weights(result, coordinates, base_anchor):
+    """3D parts: the SOLID_3D ramp over the whole plant. Cards: start at the wind of the 3D part they sit on and rise to
+    CARD_PART_MAX at the far end, less for small cards. None when the mesh does not hold both kinds."""
+    from mathutils.kdtree import KDTree
+
+    P = np.asarray(coordinates, dtype=float)
+    low, high = result.bounds
+    height = high[2] - low[2]
+    cards = {tuple(c.vertices) for c in result.cards}
+    solids = [p for p in result.patches if tuple(p.vertices) not in cards]
+    if not cards or not solids or height <= 1e-8:
+        return None
+    t = ((P[:, 2] - low[2]) / height - base_anchor) / (1 - base_anchor)
+    weights = SOLID_3D_WIND_MAX * _smooth(t)
+    small = .06 * height
+    for patch in solids:
+        ix = list(patch.vertices)
+        if np.linalg.norm(np.ptp(P[ix], axis=0)) <= small and np.all(t[ix] > 0):
+            weights[ix] = SOLID_3D_WIND_MAX * _smooth(t[ix].min())
+    body = sorted({i for p in solids for i in p.vertices})
+    tree = KDTree(len(body))
+    for i in body:
+        tree.insert(P[i], i)
+    tree.balance()
+    for card in cards:
+        ix = [i for i in card if i not in set(body)]
+        if not ix:
+            continue
+        found = [tree.find(P[i]) for i in ix]
+        distance = np.array([f[2] for f in found])
+        size = float(np.linalg.norm(np.ptp(P[ix], axis=0)))
+        if distance.min() <= .04 * height:              # hangs on a 3D part
+            start = float(weights[found[int(distance.argmin())][1]])
+        else:                                           # stands by itself
+            start, distance = 0.0, P[ix][:, 2] - P[ix][:, 2].min()
+        if size <= small:
+            weights[ix] = start
+            continue
+        top = start + (CARD_PART_MAX - start) * min(1.0, size / (.25 * height))
+        distance = distance - distance.min()
+        weights[ix] = start + (top - start) * _smooth(distance / max(float(distance.max()), 1e-12))
     return weights

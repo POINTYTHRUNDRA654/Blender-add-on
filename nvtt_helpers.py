@@ -151,6 +151,30 @@ def _image_dimensions(path: str) -> "tuple[int, int] | None":
     return None
 
 
+MAX_TEXTURE_SIZE = 4096  # bigger pictures are shrunk to this on the longest side when written as DDS
+
+
+def _shrunk_size(path: str, limit: int = MAX_TEXTURE_SIZE) -> "tuple[int, int] | None":
+    """(width, height) a picture over *limit* must be shrunk to (same proportions, multiple of 4), else ``None``."""
+    dims = _image_dimensions(path)
+    if not dims and os.path.splitext(path)[1].lower() in ('.jpg', '.jpeg'):
+        try:
+            with open(path, 'rb') as f:
+                data = f.read()
+            i = 2
+            while i < len(data) - 9 and data[i] == 0xFF:
+                if data[i + 1] in (0xC0, 0xC1, 0xC2, 0xC3):
+                    dims = (int.from_bytes(data[i + 7:i + 9], 'big'), int.from_bytes(data[i + 5:i + 7], 'big'))
+                    break
+                i += 2 + int.from_bytes(data[i + 2:i + 4], 'big')
+        except OSError:
+            pass
+    if not dims or max(dims) <= limit:
+        return None
+    k = limit / max(dims)
+    return tuple(max(4, int(round(d * k / 4)) * 4) for d in dims)
+
+
 def is_texture_size_downgrade(existing_path: str, new_path: str) -> bool:
     """True if *new_path* is a DDS strictly smaller (either dimension) than
     the DDS already sitting at *existing_path*.
@@ -295,6 +319,64 @@ class NVTTHelpers:
         return fmt_map.get(texture_type.upper(), 'bc1')
     
     @staticmethod
+    def _convert_shrunk(source_path, output_path, compression_format, quality, preferred_tool, size):
+        """An 8K (or any over-4K) picture: write a shrunk PNG first, then convert that one (Billy, 2026-12-22).
+
+        The original picture is never touched."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            small = os.path.join(tmp, os.path.splitext(os.path.basename(source_path))[0] + ".png")
+            done = False
+            if NVTTHelpers.is_texconv_available():
+                r = subprocess.run([NVTTHelpers.get_texconv_path(), "-y", "-nologo", "-m", "1", "-ft", "png",
+                                    "-f", "R8G8B8A8_UNORM", "-srgb", "-sepalpha", "-w", str(size[0]), "-h", str(size[1]),
+                                    "-o", tmp, source_path], capture_output=True, text=True, timeout=300)
+                done = r.returncode == 0 and _image_dimensions(small) == size
+            if not done:
+                img = bpy.data.images.load(source_path)
+                try:
+                    img.alpha_mode = 'CHANNEL_PACKED'
+                    img.scale(*size)
+                    img.filepath_raw, img.file_format = small, 'PNG'
+                    img.save()
+                finally:
+                    bpy.data.images.remove(img)
+            if _image_dimensions(small) != size:
+                return False, f"could not shrink {os.path.basename(source_path)} to {size[0]}x{size[1]}"
+            made = os.path.splitext(small)[0] + ".dds"
+            ok, msg = NVTTHelpers.convert_to_dds(small, made, compression_format, quality, preferred_tool)
+            if not ok:
+                return False, msg
+            os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+            shutil.move(made, output_path)
+        return True, (f"Shrunk to {size[0]}x{size[1]} and converted to DDS ({compression_format.upper()}): "
+                      f"{output_path} ({os.path.getsize(output_path) / 1024:.1f} KB)")
+
+    @staticmethod
+    def _texconv_after_nvtt_failure(source_path, output_path, compression_format):
+        """nvcompress crashed (it does on 8192x8192 pictures) and leaves a 0-byte DDS behind (2026-12-22).
+
+        Remove that empty file and let texconv convert the same picture. texconv names its output after the
+        input, so it works in a temporary folder and only a finished DDS is moved to *output_path*."""
+        import tempfile
+        try:
+            if os.path.isfile(output_path) and os.path.getsize(output_path) == 0:
+                os.remove(output_path)
+        except OSError:
+            pass
+        if not NVTTHelpers.is_texconv_available():
+            return False, "texconv not available"
+        with tempfile.TemporaryDirectory() as tmp:
+            made = os.path.join(tmp, os.path.splitext(os.path.basename(source_path))[0] + ".dds")
+            ok, msg = NVTTHelpers.convert_to_dds(source_path, made, compression_format, preferred_tool="texconv")
+            if not ok or not os.path.isfile(made) or os.path.getsize(made) == 0:
+                return False, msg
+            os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+            shutil.move(made, output_path)
+        return True, (f"Converted (texconv, after nvcompress failed) to DDS ({compression_format.upper()}): "
+                      f"{output_path} ({os.path.getsize(output_path) / 1024:.1f} KB)")
+
+    @staticmethod
     def convert_to_dds(input_path, output_path=None, compression_format='auto',
                        quality='production', preferred_tool=None, slot: str = None):
         """
@@ -364,6 +446,14 @@ class NVTTHelpers:
         if not tool:
             return False, tool_message
 
+        _size = _shrunk_size(input_path)
+        if _size:
+            try:
+                return NVTTHelpers._convert_shrunk(input_path, output_path, compression_format, quality,
+                                                   preferred_tool, _size)
+            except Exception as e:
+                return False, f"Failed to shrink texture: {e}"
+        _source_path = input_path  # the PNG/TGA itself; input_path may become a temporary TGA below
         # nvcompress (nvtt) does not support PNG input — convert to TGA first.
         # texconv handles PNG fine so this only applies to the nvtt path.
         _tmp_tga = None
@@ -504,6 +594,10 @@ class NVTTHelpers:
                 return False, f"Conversion completed but output file not found: {expected}"
 
             error_msg = result.stderr if result.stderr else result.stdout
+            if tool == "nvtt":
+                ok, msg = NVTTHelpers._texconv_after_nvtt_failure(_source_path, output_path, compression_format)
+                if ok:
+                    return True, msg
             return False, f"{tool} failed: {error_msg}"
 
         except subprocess.TimeoutExpired:

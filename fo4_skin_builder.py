@@ -30,6 +30,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty, StringProperty
 from bpy.types import Operator, PropertyGroup
+from .bake_guard import BakeMemoryError, bake as _guarded_bake   # memory check first (2026-12-27)
 
 try:
     from .ui_panels import _FO4SubPanel
@@ -434,13 +435,13 @@ def bake_original_onto_remesh(lo, src_path, out_root, game_folder, name, size=40
                     bk.use_pass_direct = False
                     bk.use_pass_indirect = False
                     bk.use_pass_color = True
-                    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'})
+                    _guarded_bake(type='DIFFUSE', pass_filter={'COLOR'})
                 elif typ == 'NORMAL':
                     bk.normal_space = 'TANGENT'
                     bk.normal_r, bk.normal_g, bk.normal_b = 'POS_X', 'NEG_Y', 'POS_Z'   # DirectX, as FO4
-                    bpy.ops.object.bake(type='NORMAL')
+                    _guarded_bake(type='NORMAL')
                 else:
-                    bpy.ops.object.bake(type='EMIT')
+                    _guarded_bake(type='EMIT')
                 if nm == 'diffuse' and colour == 'AGX':
                     # The approved Thornmaw look (2026-11-16): the colour map went through AgX when saved.
                     p = os.path.join(bpy.app.tempdir or os.path.expanduser("~"), f"skinbuilder_d{k}.png")
@@ -796,10 +797,13 @@ class FO4_OT_SkinBakeOriginal(Operator):
         lo = context.active_object
         name = _pu_safe((st.name or (lo.name if lo else "Skin")).replace(" ", "_"))
         out_root = bpy.path.abspath(st.out_root) or OUT_ROOT
-        ok, lines, files = bake_original_onto_remesh(
-            lo, bpy.path.abspath(st.original), out_root, st.game_folder, name, size=int(st.size),
-            colour=st.colour, shine=st.shine, glow=st.glow, glow_strength=st.glow_strength,
-            two_sided=st.two_sided, template=st.template)
+        try:
+            ok, lines, files = bake_original_onto_remesh(
+                lo, bpy.path.abspath(st.original), out_root, st.game_folder, name, size=int(st.size),
+                colour=st.colour, shine=st.shine, glow=st.glow, glow_strength=st.glow_strength,
+                two_sided=st.two_sided, template=st.template)
+        except BakeMemoryError as error:
+            ok, lines = False, [str(error)]
         st.report = "\n".join(lines)
         self.report({'INFO'} if ok else {'ERROR'}, lines[-1] if lines else "nothing done")
         return {'FINISHED'} if ok else {'CANCELLED'}

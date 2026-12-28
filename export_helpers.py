@@ -1109,6 +1109,8 @@ class ExportHelpers:
                 uv_warnings = _uv.auto_fix_uv_before_export(obj)
                 for w in uv_warnings:
                     print(f"[FO4 UV] {obj.name}: {w}")
+                from . import uv_texture_fit as _uvfit     # 2026-12-27: says so when the UV is reversed; never flips here
+                ExportHelpers._uv_notes.extend(_uvfit.export_warnings(obj))
             except Exception as _uv_err:
                 print(f"[FO4 UV] UV auto-fix skipped for '{obj.name}': {_uv_err}")
 
@@ -1878,6 +1880,7 @@ class ExportHelpers:
         # Try native NIF export first when available
         if nif_available:
             added_mods = []
+            _alias_restore = []
             _scale_session = None    # fo4_scale.GameUnitSession -- restored in finally
             wind_token = None        # author-only wind rig detached during export
             weapon_token = None      # author-only weapon animation rig detached during export
@@ -1951,7 +1954,7 @@ class ExportHelpers:
                 _emissive_restore = (
                     ExportHelpers._snapshot_and_fix_emissive_for_export(selection)
                     if exporter == "pynifly" else [])
-                _staged, _stage_notes = _stage_new_textures([obj], filepath)
+                _staged, _stage_notes = _stage_new_textures([obj], filepath, _alias_restore)
                 for _sn in _stage_notes:
                     print(f"[FO4Export] new texture: {_sn}")
                 _wind_mat_notes = ExportHelpers._prepare_wind_materials([obj], filepath)
@@ -2247,6 +2250,9 @@ class ExportHelpers:
                         _tp_summary = _nrt.summarize(_nrt.patch_texture_set_paths(filepath))
                         if _tp_summary:
                             _roundtrip_note += f"  [{_tp_summary}]"
+                        _tc_summary = _nrt.summarize(_nrt.patch_texture_path_capitals(filepath))   # 2026-12-24
+                        if _tc_summary:
+                            _roundtrip_note += f"  [{_tc_summary}]"
                         _sf_summary = _nrt.summarize(_nrt.patch_zero_shape_flags(filepath))
                         if _sf_summary:
                             _roundtrip_note += f"  [{_sf_summary}]"
@@ -2362,6 +2368,7 @@ class ExportHelpers:
                 traceback.print_exc(file=sys.stderr)
                 return False, f"NIF export failed: {e}"
             finally:
+                _restore_bgsm_aliases(_alias_restore)
                 for mod_name in added_mods:
                     mod = obj.modifiers.get(mod_name)
                     if mod:
@@ -2687,7 +2694,88 @@ class ExportHelpers:
             _t.sleep(retry_interval)
 
     @staticmethod
+    def _leave_edit_modes():
+        """Put every object back in Object Mode (2026-12-27, GSBldgShellBrick03: the export stopped with
+        "Must be in Object Mode to export"). Exporting from Edit Mode, or a first PyNifly attempt that stopped
+        halfway, left a mesh in Edit Mode and every later attempt was refused. Does nothing when all objects are
+        in Object Mode already."""
+        vl = bpy.context.view_layer
+        # the list can hold an empty entry while objects are being replaced (LOD building): skip it
+        stuck = [o for o in vl.objects if o is not None and o.mode != 'OBJECT']
+        if not stuck:
+            return []
+        prev = vl.objects.active
+        for o in stuck:
+            if o.mode == 'OBJECT':      # left together with an earlier one
+                continue
+            try:
+                vl.objects.active = o
+                bpy.ops.object.mode_set(mode='OBJECT')
+            except Exception as e:
+                print(f"[FO4Export] could not leave {o.mode} on '{o.name}': {e}")
+        try:
+            vl.objects.active = prev
+        except Exception:
+            pass
+        return [o.name for o in stuck]
+
+    @staticmethod
+    def _local_view_left_out(objs):
+        """Names of *objs* the open Local View does not show. PyNifly exports only what can be selected in the 3D
+        view, so these would be missing from the NIF while the message counted them (2026-12-27)."""
+        try:
+            for w in bpy.context.window_manager.windows:
+                for a in w.screen.areas:
+                    if a.type == 'VIEW_3D':     # the same first viewport _call_nif_export uses
+                        sp = a.spaces.active
+                        if not sp.local_view:
+                            return []
+                        return [o.name for o in objs if not o.local_view_get(sp)]
+        except Exception as e:
+            print(f"[FO4Export] Local View check skipped: {e}")
+        return []
+
+    @staticmethod
+    def _parents_first():
+        """PyNifly writes the empty holder nodes (NiNode/NiSwitchNode empties) in random order and gives a node
+        whose parent is not written yet no parent at all. After joining meshes many such holders are left behind;
+        some orders then crash its library ("access violation" in addBlock), others put nodes in the wrong place
+        (GSBldgShellBrick03, 2026-12-27). While the add-on exports, a holder's parent is written before it.
+        Returns a function that takes the change out again."""
+        import sys as _s
+        cls = next((getattr(m, 'NifExporter') for n, m in list(_s.modules.items())
+                    if m is not None and n.endswith('io_scene_nifly.nif.export_nif') and hasattr(m, 'NifExporter')), None)
+        if cls is None or not hasattr(cls, 'export_node'):
+            return lambda: None
+        real = cls.export_node
+
+        def export_node(self, obj, parent=None):
+            up = obj.parent
+            if (parent is None and up is not None and 'pynRoot' not in up
+                    and up in getattr(self, 'grouping_nodes', ())):
+                parent = self.objs_written.find_blend(up)
+                if not parent:
+                    grand = self.objs_written.find_blend(up.parent) if up.parent else None
+                    parent = self.export_node(up, grand)
+            return real(self, obj, parent)
+
+        cls.export_node = export_node
+
+        def undo():
+            cls.export_node = real
+        return undo
+
+    @staticmethod
     def _call_nif_export(op_callable, kwargs, active_object=None, selected_objects=None):
+        """:meth:`_call_nif_export_once` with PyNifly's holder nodes written parents first."""
+        undo = ExportHelpers._parents_first()
+        try:
+            return ExportHelpers._call_nif_export_once(op_callable, kwargs, active_object, selected_objects)
+        finally:
+            undo()
+
+    @staticmethod
+    def _call_nif_export_once(op_callable, kwargs, active_object=None, selected_objects=None):
         """Invoke a NIF export operator (``bpy.ops.export_scene.pynifly`` /
         ``.nif``) in a context equivalent to a normal ``File > Export``.
 
@@ -2731,7 +2819,8 @@ class ExportHelpers:
             except Exception:
                 # temp_override unsupported (very old Blender) or rejected —
                 # fall through to a direct call so export is still attempted.
-                pass
+                traceback.print_exc(file=sys.stderr)   # the first error is the real one; it used to be lost
+                ExportHelpers._leave_edit_modes()
 
         if active_object is not None:
             try:
@@ -2741,7 +2830,8 @@ class ExportHelpers:
                 with bpy.context.temp_override(**override):
                     return op_callable(**kwargs)
             except Exception:
-                pass
+                traceback.print_exc(file=sys.stderr)
+                ExportHelpers._leave_edit_modes()
         return op_callable(**kwargs)
 
     @staticmethod
@@ -2839,6 +2929,16 @@ class ExportHelpers:
             )
 
         multi_obj_note = ""
+        _left_out = ExportHelpers._local_view_left_out(meshes)
+        if _left_out:
+            return False, ("Nothing was exported: the 3D view is in Local View and would leave out "
+                           f"{len(_left_out)} of {len(meshes)} piece(s) ({', '.join(_left_out[:4])}"
+                           f"{', ...' if len(_left_out) > 4 else ''}). Press numpad / to leave Local View, then export again.")
+        ExportHelpers._leave_edit_modes()
+        _hidden = [o.name for o in meshes if not o.visible_get()]
+        if _hidden:
+            multi_obj_note = (f"  [WARNING: {len(_hidden)} hidden piece(s) are NOT in the NIF: {', '.join(_hidden[:4])}"
+                              f"{', ...' if len(_hidden) > 4 else ''}. Alt+H shows them]")
 
         # Force a .nif extension so a name typed without one (e.g. "test") does
         # not produce an extensionless file that isn't recognised as a NIF.
@@ -2857,6 +2957,7 @@ class ExportHelpers:
         # Track temporary modifiers added during preparation so we can remove
         # them when we're done, regardless of whether export succeeds or fails.
         added_mods_per_obj = {}
+        _alias_restore = []
         wind_tokens_per_obj = {}  # author-only wind rigs detached during export
         weapon_tokens_per_obj = {}  # author-only weapon animation rigs detached during export
         _scale_session = None    # fo4_scale.GameUnitSession -- restored in finally
@@ -2939,7 +3040,7 @@ class ExportHelpers:
                 _emissive_restore = (
                     ExportHelpers._snapshot_and_fix_emissive_for_export(meshes)
                     if exporter == "pynifly" else [])
-                _staged, _stage_notes = _stage_new_textures(meshes, filepath)
+                _staged, _stage_notes = _stage_new_textures(meshes, filepath, _alias_restore)
                 for _sn in _stage_notes:
                     print(f"[FO4Export] new texture: {_sn}")
                 try:
@@ -2966,7 +3067,7 @@ class ExportHelpers:
                     # can't be mistaken for this one's output.
                     _ok = ExportHelpers._export_output_written(filepath, after_time=_export_start2)
                     if _ok:
-                        mesh_count = len(meshes)
+                        mesh_count = len(meshes) - len(_hidden)
                         _coll_note = ""
                         try:
                             # Attach real Havok collision the same way
@@ -3170,6 +3271,9 @@ class ExportHelpers:
                             _tp_summary = _nrt.summarize(_nrt.patch_texture_set_paths(filepath))
                             if _tp_summary:
                                 _leaf_note += f"  [{_tp_summary}]"
+                            _tc_summary = _nrt.summarize(_nrt.patch_texture_path_capitals(filepath))   # 2026-12-24
+                            if _tc_summary:
+                                _leaf_note += f"  [{_tc_summary}]"
                             _sf_summary = _nrt.summarize(_nrt.patch_zero_shape_flags(filepath))
                             if _sf_summary:
                                 _leaf_note += f"  [{_sf_summary}]"
@@ -3213,6 +3317,8 @@ class ExportHelpers:
             else:
                 fallback_msg = f"{nif_message}; exporting FBX."
 
+            _restore_bgsm_aliases(_alias_restore)
+            _alias_restore.clear()
             # FBX fallback – keeps the UCX_ collision meshes in the selection so
             # they are embedded in the FBX and paired with visual meshes by the
             # NIF-conversion step.
@@ -3248,6 +3354,7 @@ class ExportHelpers:
         except Exception as e:
             return False, f"Scene export failed: {str(e)}"
         finally:
+            _restore_bgsm_aliases(_alias_restore)
             # Always restore the mesh objects to their original state by removing
             # any temporary modifiers that were added during preparation.
             for obj_name, mods in added_mods_per_obj.items():
@@ -3385,7 +3492,7 @@ def _mod_texture_dir(filepath):
     return nif_p.parent / "Textures"
 
 
-def _stage_new_textures(objects, filepath):
+def _stage_new_textures(objects, filepath, alias_restore):
     """Put every NEW texture (one not already inside a Textures\\ folder, e.g.
     sitting in an art or Downloads folder) into the mod's own Textures folder
     BEFORE the NIF is written, and point the material at that copy for the
@@ -3399,8 +3506,9 @@ def _stage_new_textures(objects, filepath):
     pointing at the user's original files.
     """
     import shutil as _sh
-    from .bgsm_helpers import bind_assigned_bgsm
+    from .bgsm_helpers import bind_assigned_bgsm, stage_numbered_bgsm_aliases
     restore, notes = [], []
+    checked = set()
     tex_dir = None
     seen = {}
     for o in objects:
@@ -3411,6 +3519,11 @@ def _stage_new_textures(objects, filepath):
             if mat is None or not mat.use_nodes or not mat.node_tree:
                 continue
             bind_assigned_bgsm(mat)
+            if mat not in checked:
+                checked.add(mat)
+                note = stage_numbered_bgsm_aliases(mat, filepath, alias_restore)
+                if note:
+                    notes.append(note)
             for n in mat.node_tree.nodes:
                 img = getattr(n, 'image', None) if n.type == 'TEX_IMAGE' else None
                 if img is None or img.packed_file is not None or not img.filepath:
@@ -3451,6 +3564,11 @@ def _stage_new_textures(objects, filepath):
                     restore.append((img, img.filepath))
                     img.filepath = dest
     return restore, notes
+
+
+def _restore_bgsm_aliases(restore):
+    for node, image in reversed(restore):
+        node.image = image
 
 
 def _unstage_new_textures(restore):

@@ -70,6 +70,7 @@ import re
 import traceback
 
 from . import fo4_bone_names as _bn
+from .bake_guard import bake as _guarded_bake   # memory check first (2026-12-27)
 
 try:
     import bpy
@@ -1221,14 +1222,14 @@ def bake_lod_textures(source_obj, lod_obj, tex_size: int, textures_root: str,
         b.use_pass_direct = False
         b.use_pass_indirect = False
         b.use_pass_color = True
-        bpy.ops.object.bake(type='DIFFUSE')
+        _guarded_bake(type='DIFFUSE')
 
         tnode.image = images["Normal"]
         b.normal_space = 'TANGENT'
         # FO4 normal maps are DirectX-style (green flipped vs Blender's OpenGL),
         # same convention as fo4_unity_converter / fo4_ue5_converter.
         b.normal_r, b.normal_g, b.normal_b = 'POS_X', 'NEG_Y', 'POS_Z'
-        bpy.ops.object.bake(type='NORMAL')
+        _guarded_bake(type='NORMAL')
     finally:
         for k, v in saved_bake.items():
             try:

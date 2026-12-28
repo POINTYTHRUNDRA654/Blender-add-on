@@ -2794,7 +2794,17 @@ class MeshHelpers:
         collision_obj.hide_render = True
 
     @staticmethod
-    def add_custom_collision(obj, collision_type: str = 'BUILDING'):
+    def exact_collision_supported() -> bool:
+        """True when the installed PyNifly can write a full mesh collision
+        (search tree + many sections, PyNifly 28.1 and newer)."""
+        try:
+            from . import nif_roundtrip as _nrt
+            return bool(_nrt.exact_collision_supported())
+        except Exception:
+            return False
+
+    @staticmethod
+    def add_custom_collision(obj, collision_type: str = 'BUILDING', keep_exact: bool = False):
         """Create a collision mesh that is an EXACT copy of *obj*'s geometry
         (only triangulated, never hulled or decimated).
 
@@ -2817,6 +2827,12 @@ class MeshHelpers:
         Always exported as a native mesh (compressed_mesh) Havok shape,
         regardless of *collision_type* -- that flag only affects the
         friction/restitution/sound preset applied, not the shape.
+
+        *keep_exact* (2026-12-22, the Exact Mesh button): keep every triangle
+        and export them as a real mesh collision. 255 is the limit of one
+        SECTION of a Havok mesh, not of the mesh: vanilla goes up to 389
+        sections / 30,795 quads (InsReactorCore01.nif). Without it, or with a
+        PyNifly older than 28.1, the earlier reduce-to-255 path runs.
         """
         if obj is None or obj.type != 'MESH':
             return None
@@ -2915,7 +2931,11 @@ class MeshHelpers:
         # open) with nothing telling the caller it happened. Recorded here
         # so FO4_OT_AddCustomCollision can warn the user instead of
         # reporting a plain success for what is now just a hull.
-        used_hull_fallback = MeshHelpers._enforce_vert_limit(collision_obj, limit=255)
+        if keep_exact and MeshHelpers.exact_collision_supported():
+            used_hull_fallback = False
+            collision_obj["fo4_collision_exact"] = True      # read by nif_roundtrip at export
+        else:
+            used_hull_fallback = MeshHelpers._enforce_vert_limit(collision_obj, limit=255)
         collision_obj["fo4_collision_used_hull_fallback"] = used_hull_fallback
 
         MeshHelpers._parent_keep_world(collision_obj, obj)

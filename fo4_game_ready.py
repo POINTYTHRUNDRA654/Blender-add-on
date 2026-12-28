@@ -34,6 +34,7 @@ import bmesh
 import numpy as np
 from mathutils.bvhtree import BVHTree
 from bpy.props import BoolProperty, EnumProperty, IntProperty
+from .bake_guard import bake as _guarded_bake   # memory check first (2026-12-27)
 
 try:
     from . import texture_helpers
@@ -400,11 +401,11 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
             bk.use_pass_direct = False
             bk.use_pass_indirect = False
             bk.use_pass_color = True
-            bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'})
+            _guarded_bake(type='DIFFUSE', pass_filter={'COLOR'})
             nodes.active = nn
             bk.normal_space = 'TANGENT'
             bk.normal_r, bk.normal_g, bk.normal_b = 'POS_X', 'NEG_Y', 'POS_Z'   # DirectX, as the rest of the add-on
-            bpy.ops.object.bake(type='NORMAL')
+            _guarded_bake(type='NORMAL')
         finally:
             for slot, m in slot_saved:
                 slot.material = m
@@ -510,17 +511,17 @@ class FO4_OT_BuildGameReady(bpy.types.Operator):
 
             feed('Base Color')
             nodes.active = imgs["Diffuse"][1]
-            bpy.ops.object.bake(type='EMIT')
+            _guarded_bake(type='EMIT')
             feed('Roughness')
             nodes.active = rough_node
-            bpy.ops.object.bake(type='EMIT')
+            _guarded_bake(type='EMIT')
             for m, nt, out, bs, orig in wiring:          # real shading back on for the normal bake
                 if orig is not None:
                     nt.links.new(orig, out.inputs['Surface'])
             nodes.active = imgs["Normal"][1]
             bk.normal_space = 'TANGENT'
             bk.normal_r, bk.normal_g, bk.normal_b = 'POS_X', 'NEG_Y', 'POS_Z'   # DirectX, as the rest of the add-on
-            bpy.ops.object.bake(type='NORMAL')
+            _guarded_bake(type='NORMAL')
         finally:
             for (m, nt, out, bs, orig), (_, e) in zip(wiring, emis):
                 nt.nodes.remove(e)

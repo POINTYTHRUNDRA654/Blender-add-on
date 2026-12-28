@@ -21,6 +21,7 @@ import tempfile
 from pathlib import Path
 
 import bpy
+from .bake_guard import bake as _guarded_bake   # memory check first (2026-12-27)
 
 PROP_SRC = "fo4_realism_src_image"   # on the image node: image the last effect was baked from
 PROP_TAG = "fo4_realism_last_tag"
@@ -138,7 +139,7 @@ def bake_effect(context, objs, tag, build, post=None):
                 for o in context.view_layer.objects:
                     o.select_set(o in users)
                 context.view_layer.objects.active = users[0]
-                bpy.ops.object.bake(type='EMIT', use_clear=False, margin=int(scene.render.bake.margin))
+                _guarded_bake(type='EMIT', use_clear=False, margin=int(scene.render.bake.margin))
             except Exception as e:
                 errors.append(f"{mat.name}: bake failed: {e}")
                 bpy.data.images.remove(target)
